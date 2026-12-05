@@ -1,18 +1,16 @@
-use std::{future::Future, pin::Pin};
+use std::future::Future;
+use std::pin::Pin;
 
 use actix_session::Session;
-use actix_web::{
-    FromRequest, Responder,
-    cookie::Key,
-    error, get,
-    http::{StatusCode, header},
-    middleware::ErrorHandlerResponse,
-    web::{Data, Query, Redirect},
-};
+use actix_web::cookie::Key;
+use actix_web::http::{StatusCode, header};
+use actix_web::middleware::ErrorHandlerResponse;
+use actix_web::web::{Data, Query, Redirect};
+use actix_web::{FromRequest, Responder, error, get};
+use oauth2::basic::BasicClient;
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
     PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl,
-    basic::BasicClient,
 };
 use serde::Deserialize;
 

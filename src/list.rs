@@ -1,6 +1,5 @@
-use actix_web::HttpResponse;
 use actix_web::web::Data;
-use actix_web::{HttpRequest, get};
+use actix_web::{HttpRequest, HttpResponse, get};
 use maud::{DOCTYPE, Markup, html};
 use serde::Deserialize;
 

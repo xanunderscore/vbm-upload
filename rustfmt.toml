@@ -1,0 +1,5 @@
+wrap_comments = true
+tab_spaces = 4
+imports_granularity = "Module"
+edition = "2024"
+format_strings = true

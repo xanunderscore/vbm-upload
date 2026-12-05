@@ -1,10 +1,8 @@
-use actix_web::HttpResponse;
-use actix_web::get;
 use actix_web::web::Data;
+use actix_web::{HttpResponse, get};
 use async_zip::ZipEntryBuilder;
 use tokio::io::AsyncWriteExt as _;
-use tokio_util::compat::FuturesAsyncWriteCompatExt as _;
-use tokio_util::compat::TokioAsyncWriteCompatExt as _;
+use tokio_util::compat::{FuturesAsyncWriteCompatExt as _, TokioAsyncWriteCompatExt as _};
 use tokio_util::io::ReaderStream;
 
 use crate::AppState;

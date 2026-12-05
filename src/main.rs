@@ -4,19 +4,16 @@ extern crate log;
 use std::collections::HashMap;
 
 use actix_files::Files;
-use actix_session::{
-    SessionMiddleware,
-    config::{CookieContentSecurity, PersistentSession, SessionLifecycle},
-    storage::CookieSessionStore,
-};
-use actix_web::{
-    App, HttpServer,
-    http::StatusCode,
-    middleware::{ErrorHandlers, Logger},
-    web::{self, Data},
-};
+use actix_session::SessionMiddleware;
+use actix_session::config::{CookieContentSecurity, PersistentSession, SessionLifecycle};
+use actix_session::storage::CookieSessionStore;
+use actix_web::http::StatusCode;
+use actix_web::middleware::{ErrorHandlers, Logger};
+use actix_web::web::{self, Data};
+use actix_web::{App, HttpServer};
 use env_logger::Env;
-use oauth2::{PkceCodeVerifier, reqwest::ClientBuilder};
+use oauth2::PkceCodeVerifier;
+use oauth2::reqwest::ClientBuilder;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
