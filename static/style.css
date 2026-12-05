@@ -1,0 +1,12 @@
+body {
+    font-family: monospace;
+}
+ul.objects {
+    list-style-type: none;
+}
+ul.objects li {
+    margin: 1px;
+}
+a {
+    text-decoration: none;
+}

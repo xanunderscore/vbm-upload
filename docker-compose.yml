@@ -1,0 +1,45 @@
+services:
+  uploader:
+    image: fsouza/s3-upload-proxy
+    environment:
+      UPLOAD_DRIVER: s3
+      HTTP_PORT: 8080
+      AWS_REGION: us-east-2
+      BUCKET_NAME: vbm-upload
+    env_file:
+      - ./secrets/aws.txt
+
+  browser:
+    build: .
+    configs:
+      - source: users
+        target: /app/users.toml
+    environment:
+      OID_REDIRECT: "http://browse.amixan.com/oauth2/callback"
+      SESSION_KEY: /app/data/session.key
+      # RUST_LOG: debug
+    env_file:
+      - ./secrets/aws.txt
+      - ./secrets/oidc.txt
+    volumes:
+      - app-data:/app/data
+
+  nginx:
+    image: nginx:latest
+    configs:
+      - source: nginx
+        target: /etc/nginx/conf.d/default.conf
+    ports:
+      - 80:80
+    depends_on:
+      - browser
+      - uploader
+
+configs:
+  nginx:
+    file: ./deploy/nginx.conf
+  users:
+    file: ./users.toml
+
+volumes:
+  app-data:
