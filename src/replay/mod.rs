@@ -1,5 +1,4 @@
 pub mod classifier;
-pub mod ops;
-pub mod parser;
+pub mod codec;
 
 pub use classifier::Classifier;

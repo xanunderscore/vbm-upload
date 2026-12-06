@@ -9,6 +9,7 @@ actix-multipart = "0.8.9"
 actix-rt = "2.16.0"
 actix-session = { version = "0.12.0", features = ["cookie-session"] }
 actix-web = "4.12.1"
+aho-corasick = "1.1.5"
 async-compression = { version = "0.4.54", features = ["brotli", "tokio"] }
 async_zip = { version = "0.0.19", features = ["tokio"] }
 aws-config = { version = "1.8.11", features = ["behavior-version-latest"] }
@@ -23,13 +24,12 @@ http-body-util = "0.1.5"
 log = "0.4.35"
 maud = { version = "0.27.0", features = ["actix-web"] }
 oauth2 = "5.0.0"
-paste = "1.0.15"
 pin-project-lite = "0.2.19"
-replay-derive = { path = "replay-derive" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "sync"] }
+tokio-stream = "0.1.19"
 tokio-util = { version = "0.7.20", features = ["compat", "io"] }
 toml = "1.2.3"
 url = "2.5.9"
