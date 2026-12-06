@@ -8,8 +8,8 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::classifier::Classifier;
 use crate::error::Result;
+use crate::replay::Classifier;
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
@@ -109,10 +109,11 @@ pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'s
             debug!("finished {key} upload");
         }
 
-        let res = classify.into_future().await;
-
-        if let Ok(Ok(r)) = res {
-            info!("{r:?}");
+        if let Ok(task_res) = classify.into_future().await {
+            match task_res {
+                Ok(c) => info!("{c:?}"),
+                Err(e) => error!("{e}"),
+            }
         }
     }
 

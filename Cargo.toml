@@ -23,7 +23,9 @@ http-body-util = "0.1.5"
 log = "0.4.35"
 maud = { version = "0.27.0", features = ["actix-web"] }
 oauth2 = "5.0.0"
+paste = "1.0.15"
 pin-project-lite = "0.2.19"
+replay-derive = { path = "replay-derive" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"

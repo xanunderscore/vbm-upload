@@ -1,4 +1,3 @@
-use actix_multipart::MultipartError;
 use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
 use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
 use thiserror::Error;

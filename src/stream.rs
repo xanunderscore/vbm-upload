@@ -1,7 +1,6 @@
 use actix_web::web::Bytes;
 use aws_sdk_s3::primitives::{ByteStream, ByteStreamError};
-use futures_core::{Stream, TryStream};
-use http_body::Frame;
+use futures_core::Stream;
 use pin_project_lite::pin_project;
 
 pin_project! {

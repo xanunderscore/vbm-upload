@@ -22,9 +22,9 @@ use crate::auth::initialize_dev;
 use crate::auth::{generate_key, login_redirect};
 
 mod auth;
-mod classifier;
 mod error;
 mod list;
+mod replay;
 mod stream;
 mod upload;
 mod util;
