@@ -22,8 +22,11 @@ use crate::auth::initialize_dev;
 use crate::auth::{generate_key, login_redirect};
 
 mod auth;
+mod classifier;
+mod error;
 mod list;
 mod stream;
+mod upload;
 mod util;
 mod zip;
 
@@ -32,6 +35,7 @@ struct AppState {
     pub s3: aws_sdk_s3::Client,
     pub auth: Mutex<HashMap<String, PkceCodeVerifier>>,
     pub http: oauth2::reqwest::Client,
+    pub bucket_name: String,
     #[cfg_attr(debug_assertions, allow(dead_code))]
     pub allowed_users: Vec<String>,
 }
@@ -64,6 +68,7 @@ async fn main() -> std::io::Result<()> {
             .redirect(oauth2::reqwest::redirect::Policy::none())
             .build()
             .expect("http client init failure"),
+        bucket_name: std::env::var("BUCKET_NAME").unwrap_or_else(|_| "vbm-upload-dev".to_string()),
         allowed_users: users.users,
     });
 
@@ -76,6 +81,7 @@ async fn main() -> std::io::Result<()> {
             .service(list::list)
             .service(list::raw)
             .service(zip::zip)
+            .service(upload::upload)
             .service(web::redirect("/", "/list/"))
             .service(Files::new("/static", "./static"))
             .app_data(Data::clone(&appstate))

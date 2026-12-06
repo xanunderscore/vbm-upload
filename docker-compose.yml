@@ -16,6 +16,7 @@ services:
         target: /app/users.toml
     environment:
       OID_REDIRECT: "http://browse.amixan.com/oauth2/callback"
+      BUCKET_NAME: vbm-upload
       SESSION_KEY: /app/data/session.key
       # RUST_LOG: debug
     env_file:

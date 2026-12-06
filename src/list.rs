@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::LoggedInUser;
+use crate::error::Result;
 use crate::stream::ByteStreamStream;
 use crate::util::RefstrExt as _;
 
@@ -38,20 +39,20 @@ pub async fn list(
     _: LoggedInUser,
     path: actix_web::web::Path<(String,)>,
     cont: actix_web::web::Query<ListParams>,
-    d: Data<AppState>,
-) -> actix_web::Result<Markup> {
+    app: Data<AppState>,
+) -> Result<Markup> {
     let path = Some(path.into_inner().0).filter(|p| p.len() > 0);
     let prefix = path.as_deref();
 
-    let response =
-        d.s3.list_objects_v2()
-            .bucket("vbm-upload")
-            .delimiter("/")
-            .set_prefix(prefix.map(|x| x.to_string()))
-            .set_continuation_token(cont.token.clone())
-            .send()
-            .await
-            .map_err(|e| actix_web::error::ErrorBadRequest(e))?;
+    let response = app
+        .s3
+        .list_objects_v2()
+        .bucket(&app.bucket_name)
+        .delimiter("/")
+        .set_prefix(prefix.map(|x| x.to_string()))
+        .set_continuation_token(cont.token.clone())
+        .send()
+        .await?;
 
     let next = response.next_continuation_token().map(|n| {
         let mut u = req.full_url();
@@ -100,17 +101,17 @@ pub async fn list(
 async fn raw(
     _: LoggedInUser,
     path: actix_web::web::Path<(String,)>,
-    client: Data<AppState>,
-) -> actix_web::Result<HttpResponse> {
+    app: Data<AppState>,
+) -> Result<HttpResponse> {
     let path = path.into_inner().0;
     if path.is_empty() {
-        return Err(actix_web::error::ErrorNotFound("not found"));
+        return Err(actix_web::error::ErrorNotFound("not found").into());
     };
 
-    let obj = client
+    let obj = app
         .s3
         .get_object()
-        .bucket("vbm-upload")
+        .bucket(&app.bucket_name)
         .key(path)
         .send()
         .await

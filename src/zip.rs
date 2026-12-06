@@ -7,29 +7,29 @@ use tokio_util::io::ReaderStream;
 
 use crate::AppState;
 use crate::auth::LoggedInUser;
+use crate::error::Result;
 use crate::util::RefstrExt;
 
 #[get("/zip/{path:.+}")]
 pub async fn zip(
     _: LoggedInUser,
     path: actix_web::web::Path<(String,)>,
-    client: Data<AppState>,
-) -> actix_web::Result<HttpResponse> {
+    app: Data<AppState>,
+) -> Result<HttpResponse> {
     let p = path.into_inner().0;
     let path = p.try_strip_suffix("/");
     if path.is_empty() {
-        return Ok(HttpResponse::NotFound().body("Not found"));
+        return Err(actix_web::error::ErrorNotFound("Not found").into());
     }
 
-    let response = client
+    let response = app
         .s3
         .list_objects_v2()
-        .bucket("vbm-upload")
+        .bucket(&app.bucket_name)
         .prefix(path)
         .max_keys(100_000)
         .send()
-        .await
-        .map_err(|e| actix_web::error::ErrorBadRequest(e))?;
+        .await?;
 
     let (reader, writer) = tokio::io::simplex(64 * 1024);
 
@@ -46,7 +46,7 @@ pub async fn zip(
                     ))
                     .await?
                     .compat_write();
-                let data = client
+                let data = app
                     .s3
                     .get_object()
                     .bucket("vbm-upload")

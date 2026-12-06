@@ -2,3 +2,4 @@ secrets/
 session.key
 target/
 users.toml
+static/registry.json
