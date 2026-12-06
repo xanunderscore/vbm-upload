@@ -1,0 +1,120 @@
+use actix_multipart::Multipart;
+use actix_web::web::BytesMut;
+use actix_web::{post, web::Data};
+use aws_sdk_s3::primitives::ByteStream;
+use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use futures_util::TryStreamExt as _;
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::classifier::Classifier;
+use crate::error::Result;
+
+const BUF_MAX: usize = 10 * 1024 * 1024;
+
+#[post("/uploadv2")]
+pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'static str> {
+    while let Some(mut body) = payload
+        .try_next()
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?
+    {
+        let key = format!("blob/{}.log", Uuid::new_v4());
+        let mut parts = vec![];
+        let mut i = 1i32;
+
+        let (read, mut write) = tokio::io::simplex(BUF_MAX);
+
+        let classify = actix_web::rt::spawn(async { Classifier::run(read).await });
+
+        let upload_id: String = if cfg!(feature = "no-upload") {
+            "<none>".into()
+        } else {
+            debug!("starting upload for {key}");
+            let upload_res = state
+                .s3
+                .create_multipart_upload()
+                .bucket(&state.bucket_name)
+                .key(&key)
+                .send()
+                .await?;
+            upload_res
+                .upload_id()
+                .expect("upload_id is missing")
+                .to_string()
+        };
+
+        let mut upload_part = async |buf: &mut BytesMut, i: i32| -> crate::error::Result<()> {
+            if !cfg!(feature = "no-upload") {
+                use actix_web::web::Buf;
+                let upload_part_res = state
+                    .s3
+                    .upload_part()
+                    .key(&key)
+                    .bucket(&state.bucket_name)
+                    .upload_id(&upload_id)
+                    .body(ByteStream::from(buf.copy_to_bytes(buf.len())))
+                    .part_number(i)
+                    .send()
+                    .await?;
+                parts.push(
+                    CompletedPart::builder()
+                        .e_tag(upload_part_res.e_tag.unwrap_or_default())
+                        .part_number(i)
+                        .build(),
+                );
+            }
+            Ok(())
+        };
+
+        let mut buffer = BytesMut::new();
+
+        while let Some(data) = body
+            .try_next()
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?
+        {
+            write.write_all(&data).await?;
+            buffer.extend(data);
+
+            if buffer.len() >= BUF_MAX {
+                debug!("uploading part {i} size {}", buffer.len());
+                upload_part(&mut buffer, i).await?;
+                i += 1;
+            }
+        }
+
+        if buffer.len() > 0 {
+            debug!("uploading trailing part {i} size {}", buffer.len());
+            upload_part(&mut buffer, i).await?;
+        }
+
+        write.shutdown().await?;
+
+        if cfg!(not(feature = "no-upload")) {
+            let completed = CompletedMultipartUpload::builder()
+                .set_parts(Some(parts))
+                .build();
+
+            state
+                .s3
+                .complete_multipart_upload()
+                .bucket(&state.bucket_name)
+                .key(&key)
+                .multipart_upload(completed)
+                .upload_id(upload_id)
+                .send()
+                .await?;
+            debug!("finished {key} upload");
+        }
+
+        let res = classify.into_future().await;
+
+        if let Ok(Ok(r)) = res {
+            info!("{r:?}");
+        }
+    }
+
+    Ok("OK")
+}

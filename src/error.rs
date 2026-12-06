@@ -1,0 +1,58 @@
+use actix_multipart::MultipartError;
+use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
+use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
+use thiserror::Error;
+
+pub type Result<T, E = VbmError> = std::result::Result<T, E>;
+
+#[derive(Error, Debug)]
+pub enum VbmError {
+    #[error("{0}")]
+    Http(#[from] actix_web::Error),
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Payload(#[from] actix_web::error::PayloadError),
+    #[error("{0}")]
+    ByteStream(#[from] ByteStreamError),
+    #[error("{0}")]
+    Url(#[from] UrlGenerationError),
+    #[error("{0}")]
+    S3(Box<dyn std::error::Error>),
+    #[error("{0}")]
+    BadRequest(String),
+}
+
+impl<E: std::error::Error + 'static, R: std::fmt::Debug + 'static> From<SdkError<E, R>>
+    for VbmError
+{
+    fn from(value: SdkError<E, R>) -> Self {
+        Self::S3(Box::new(value))
+    }
+}
+
+impl<'a> From<&'a str> for VbmError {
+    fn from(value: &'a str) -> Self {
+        Self::BadRequest(value.into())
+    }
+}
+
+impl From<String> for VbmError {
+    fn from(value: String) -> Self {
+        Self::BadRequest(value)
+    }
+}
+
+impl ResponseError for VbmError {
+    fn status_code(&self) -> actix_web::http::StatusCode {
+        match self {
+            VbmError::Http(error) => error.as_response_error().status_code(),
+            VbmError::Payload(p) => p.status_code(),
+            VbmError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            VbmError::Io { .. }
+            | VbmError::ByteStream { .. }
+            | VbmError::S3 { .. }
+            | VbmError::Url { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}

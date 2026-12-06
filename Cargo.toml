@@ -32,3 +32,7 @@ tokio-util = { version = "0.7.20", features = ["compat", "io"] }
 toml = "1.2.3"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
+
+[features]
+default = ["no-upload"]
+no-upload = []
