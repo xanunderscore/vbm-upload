@@ -1,6 +1,8 @@
 Put your secrets in `./secrets` in `KEY=VALUE` format.
 
-Required environment variables for the app to run:
+## Required stuff for the app to run
+
+### Environment variables
 
 - Discord oauth settings:
   - `OID_CLIENT_ID`
@@ -13,7 +15,11 @@ Required environment variables for the app to run:
 - Database:
   - IDK yet
 
-Other variables that are set by default, but can be configured if necessary:
+### Files
+
+`users.toml` with `users = ["..."]`.
+
+## Configurable stuff
 
 - `BUCKET_NAME` - you probably need to change this unless you convince me to give you access to my testing bucket.
 - `SESSION_KEY` - this is a filepath, **not** key contents. The webserver saves a randomly generated session key here.
