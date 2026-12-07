@@ -1,0 +1,26 @@
+services:
+  browser:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    env_file:
+      - ./secrets/aws.txt
+      - ./secrets/db.txt
+      - ./secrets/oidc.txt
+    environment:
+      OID_REDIRECT: http://localhost:8080/oauth2/callback
+      BUCKET_NAME: vbm-upload-dev
+      SESSION_KEY: /workspace/session.key
+      VBM_DISABLE_AUTH: "true"
+      DATABASE_URL: "postgres://vbm@database/vbm"
+    volumes:
+      - .:/workspace:cached
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+    command: /bin/sh -c "while sleep 1000; do :; done"
+
+  database:
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust

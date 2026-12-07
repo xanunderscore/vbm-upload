@@ -19,6 +19,8 @@ pub enum VbmError {
     #[error("{0}")]
     S3(Box<dyn std::error::Error>),
     #[error("{0}")]
+    Sql(#[from] sqlx::Error),
+    #[error("{0}")]
     BadRequest(String),
 }
 
@@ -51,6 +53,7 @@ impl ResponseError for VbmError {
             VbmError::Io { .. }
             | VbmError::ByteStream { .. }
             | VbmError::S3 { .. }
+            | VbmError::Sql { .. }
             | VbmError::Url { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

@@ -18,12 +18,23 @@ services:
       OID_REDIRECT: "http://browse.amixan.com/oauth2/callback"
       BUCKET_NAME: vbm-upload
       SESSION_KEY: /app/data/session.key
-      # RUST_LOG: debug
     env_file:
       - ./secrets/aws.txt
       - ./secrets/oidc.txt
     volumes:
       - app-data:/app/data
+
+  database:
+    image: postgres:latest
+    env_file:
+      - ./secrets/db.txt
+    environment:
+      POSTGRES_USER: vbm
+      POSTGRES_DB: vbm
+    volumes:
+      - database:/var/lib/postgresql
+    ports:
+      - 5566:5432
 
   nginx:
     image: nginx:latest
@@ -44,3 +55,4 @@ configs:
 
 volumes:
   app-data:
+  database:

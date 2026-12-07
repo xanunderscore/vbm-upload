@@ -1,16 +1,20 @@
-## Required setup
+Put your secrets in `./secrets` in `KEY=VALUE` format.
 
-- AWS credentials
-- An s3 bucket named `vbm-upload` (until I make this configurable)
-- `OID_CLIENT_ID` and `OID_CLIENT_SECRET`, set to your Discord developer application's id/secret
-  - These can be set in a file in `secrets/`, see below
-- `users.toml`, with contents `users = ["put usernames here"]`
+Required environment variables for the app to run:
 
-### Debug mode behavior
+- Discord oauth settings:
+  - `OID_CLIENT_ID`
+  - `OID_CLIENT_SECRET`
+  - `OID_REDIRECT`
+  - If you set the environment variable `VBM_DISABLE_AUTH` to any value, the contents of the above variables don't matter (though they still need to be set).
+- AWS:
+  - `AWS_ACCESS_KEY_ID`
+  - `AWS_SECRET_ACCESS_KEY`
+- Database:
+  - IDK yet
 
-1. The webserver will load environment variables from text files in `./secrets`, if lines are of the format `VAR=VALUE` (the same format that `docker-compose` uses).
-2. Authentication is skipped (all requests are assumed to be logged in). This is for testing convenience. If you specifically want to test authentication, just remove the `#[cfg(not(debug_assertions))]` in `auth.rs`.
+Other variables that are set by default, but can be configured if necessary:
 
-## Other stuff
-
-This webapp doesn't handle uploading. See `docker-compose.yml`. There is a separate standalone service that uploads all requests to S3.
+- `BUCKET_NAME` - you probably need to change this unless you convince me to give you access to my testing bucket.
+- `SESSION_KEY` - this is a filepath, **not** key contents. The webserver saves a randomly generated session key here.
+- `DATABASE_URL` for sqlx. The default one works out of the box with the dev container (after you run `sqlx migrate run`).

@@ -7,15 +7,6 @@ use tokio_stream::StreamExt;
 use tokio_util::bytes::TryGetError;
 use tokio_util::codec::FramedRead;
 
-macro_rules! ensure {
-    ($cond:expr, $($t:tt)+) => {
-        if !$cond {
-            return Err($crate::replay::classifier::ClassifierError::ParseError(format!($($t)+)))
-        }
-    }
-}
-pub(crate) use ensure;
-
 use crate::replay::codec::{ReplayCodec, ReplayFrame};
 
 #[derive(Error, Debug)]
@@ -26,13 +17,13 @@ pub enum ClassifierError {
     UnrecognizedHeader([u8; 4]),
     #[error("Parse error: {0}")]
     ParseError(String),
-    #[error("End of stream")]
-    Eof,
+    #[error("More input expected")]
+    EndOfInput,
 }
 
 impl From<TryGetError> for ClassifierError {
     fn from(_: TryGetError) -> Self {
-        Self::Eof
+        Self::EndOfInput
     }
 }
 
@@ -40,7 +31,8 @@ impl From<TryGetError> for ClassifierError {
 pub struct Classifier {
     pub zones: HashSet<u16>,
     pub cfcs: HashSet<u16>,
-    pub seen_enemies: HashSet<u32>,
+    pub enemies: HashSet<u32>,
+    pub names: HashSet<u32>,
 }
 
 impl Classifier {
@@ -72,9 +64,10 @@ impl Classifier {
                         this.cfcs.insert(cfc);
                     }
                 }
-                ReplayFrame::ActorCreate { oid, enemy } => {
+                ReplayFrame::ActorCreate { oid, enemy, nameid } => {
                     if enemy {
-                        this.seen_enemies.insert(oid);
+                        this.enemies.insert(oid);
+                        this.names.insert(nameid);
                     }
                 }
                 ReplayFrame::Version => {}

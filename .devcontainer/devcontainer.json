@@ -1,0 +1,29 @@
+{
+  "dockerComposeFile": ["../docker-compose.yml", "compose.dev.yml"],
+  "service": "browser",
+  "workspaceFolder": "/workspace",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "ms-azuretools.vscode-containers",
+        "be5invis.toml",
+        "fill-labs.dependi"
+      ]
+    }
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/aws-cli": {
+      "version": "latest"
+    },
+    "ghcr.io/devcontainers/features/common-utils": {
+      "installZsh": true,
+      "configureZshAsDefaultShell": true,
+      "installOhMyZsh": false,
+      "installOhMyZshConfig": false,
+      "username": "vbm"
+    }
+  },
+  "remoteUser": "vbm",
+  "forwardPorts": [8080]
+}

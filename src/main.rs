@@ -15,10 +15,11 @@ use env_logger::Env;
 use oauth2::PkceCodeVerifier;
 use oauth2::reqwest::ClientBuilder;
 use serde::Deserialize;
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{ConnectOptions, PgPool};
 use tokio::sync::Mutex;
+use url::Url;
 
-#[cfg(debug_assertions)]
-use crate::auth::initialize_dev;
 use crate::auth::{generate_key, login_redirect};
 
 mod auth;
@@ -33,11 +34,12 @@ mod zip;
 #[derive(Debug)]
 struct AppState {
     pub s3: aws_sdk_s3::Client,
+    pub db: PgPool,
     pub auth: Mutex<HashMap<String, PkceCodeVerifier>>,
     pub http: oauth2::reqwest::Client,
     pub bucket_name: String,
-    #[cfg_attr(debug_assertions, allow(dead_code))]
     pub allowed_users: Vec<String>,
+    pub enforce_auth: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,8 +51,14 @@ struct AllowedUsers {
 async fn main() -> std::io::Result<()> {
     env_logger::init_from_env(Env::default().default_filter_or("info"));
 
-    #[cfg(debug_assertions)]
-    initialize_dev()?;
+    let url =
+        PgConnectOptions::from_url(&Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap())
+            .expect("parse failure!")
+            .log_statements(log::LevelFilter::Info);
+
+    let db = PgPool::connect_with(url).await.expect("connect!");
+
+    sqlx::migrate!().run(&db).await.expect("migration failure!");
 
     let config = aws_config::load_from_env().await;
 
@@ -63,13 +71,15 @@ async fn main() -> std::io::Result<()> {
 
     let appstate = Data::new(AppState {
         s3: client,
+        db,
         auth: Default::default(),
         http: ClientBuilder::new()
             .redirect(oauth2::reqwest::redirect::Policy::none())
             .build()
             .expect("http client init failure"),
-        bucket_name: std::env::var("BUCKET_NAME").unwrap_or_else(|_| "vbm-upload-dev".to_string()),
+        bucket_name: std::env::var("BUCKET_NAME").expect("BUCKET_NAME not set"),
         allowed_users: users.users,
+        enforce_auth: std::env::var("VBM_DISABLE_AUTH").is_err(),
     });
 
     let key = generate_key()?;

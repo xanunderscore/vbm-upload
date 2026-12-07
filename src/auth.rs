@@ -26,22 +26,17 @@ impl FromRequest for LoggedInUser {
 
     type Future = Pin<Box<dyn Future<Output = Result<Self, Self::Error>>>>;
 
-    #[cfg(debug_assertions)]
-    fn from_request(_: &actix_web::HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
-        Box::pin(async move {
-            Ok(LoggedInUser {
-                username: "placeholder".into(),
-            })
-        })
-    }
-
-    #[cfg(not(debug_assertions))]
     fn from_request(req: &actix_web::HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
         let req = req.clone();
         Box::pin(async move {
+            let appstate = <Data<AppState> as FromRequest>::extract(&req).await?;
+            if !appstate.enforce_auth {
+                return Ok(LoggedInUser {
+                    username: "user".into(),
+                });
+            }
             let sess = Session::extract(&req).await.unwrap();
             if let Ok(Some(u)) = sess.get("user") {
-                let appstate = <Data<AppState> as FromRequest>::extract(&req).await?;
                 return if appstate.allowed_users.contains(&u) {
                     Ok(LoggedInUser { username: u })
                 } else {
@@ -134,19 +129,17 @@ pub async fn callback(
 
 fn get_client()
 -> BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet> {
-    BasicClient::new(ClientId::new(std::env::var("OID_CLIENT_ID").unwrap()))
-        .set_client_secret(ClientSecret::new(
-            std::env::var("OID_CLIENT_SECRET").unwrap(),
-        ))
-        .set_auth_uri(AuthUrl::new("https://discord.com/oauth2/authorize".into()).unwrap())
-        .set_token_uri(TokenUrl::new("https://discord.com/api/oauth2/token".into()).unwrap())
-        .set_redirect_uri(
-            RedirectUrl::new(
-                std::env::var("OID_REDIRECT")
-                    .unwrap_or_else(|_| "http://localhost:8080/oauth2/callback".into()),
-            )
-            .unwrap(),
-        )
+    BasicClient::new(ClientId::new(
+        std::env::var("OID_CLIENT_ID").expect("OID_CLIENT_ID not set"),
+    ))
+    .set_client_secret(ClientSecret::new(
+        std::env::var("OID_CLIENT_SECRET").expect("OID_CLIENT_SECRET not set"),
+    ))
+    .set_auth_uri(AuthUrl::new("https://discord.com/oauth2/authorize".into()).unwrap())
+    .set_token_uri(TokenUrl::new("https://discord.com/api/oauth2/token".into()).unwrap())
+    .set_redirect_uri(
+        RedirectUrl::new(std::env::var("OID_REDIRECT").expect("OID_REDIRECT not set")).unwrap(),
+    )
 }
 
 pub fn login_redirect<B>(
@@ -161,7 +154,7 @@ pub fn login_redirect<B>(
 }
 
 pub fn generate_key() -> std::io::Result<Key> {
-    let file = std::env::var("SESSION_KEY").unwrap_or_else(|_| "session.key".into());
+    let file = std::env::var("SESSION_KEY").expect("SESSION_KEY not set");
 
     if let Some(dirname) = std::path::Path::new(&file).parent() {
         std::fs::create_dir_all(dirname)?;
@@ -175,25 +168,4 @@ pub fn generate_key() -> std::io::Result<Key> {
 
     std::fs::write(file, &k.master())?;
     Ok(k)
-}
-
-#[cfg(debug_assertions)]
-pub fn initialize_dev() -> std::io::Result<()> {
-    for entry in std::fs::read_dir("secrets")? {
-        use std::io::{BufRead, BufReader};
-
-        let path = entry?.path();
-        let file = BufReader::new(std::fs::File::open(&path)?);
-
-        for line in file.lines() {
-            let line = line?;
-            let parts = line.splitn(2, '=').collect::<Vec<_>>();
-            match parts.as_slice() {
-                [name, value] => unsafe { std::env::set_var(name, value) },
-                _ => warn!("invalid env var in {}", path.display()),
-            }
-        }
-    }
-
-    Ok(())
 }

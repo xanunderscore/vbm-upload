@@ -28,43 +28,37 @@ pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'s
 
         let classify = actix_web::rt::spawn(async { Classifier::run(read).await });
 
-        let upload_id: String = if cfg!(feature = "no-upload") {
-            "<none>".into()
-        } else {
-            debug!("starting upload for {key}");
-            let upload_res = state
-                .s3
-                .create_multipart_upload()
-                .bucket(&state.bucket_name)
-                .key(&key)
-                .send()
-                .await?;
-            upload_res
-                .upload_id()
-                .expect("upload_id is missing")
-                .to_string()
-        };
+        debug!("starting upload for {key}");
+        let upload_res = state
+            .s3
+            .create_multipart_upload()
+            .bucket(&state.bucket_name)
+            .key(&key)
+            .send()
+            .await?;
+        let upload_id: String = upload_res
+            .upload_id()
+            .expect("upload_id is missing")
+            .to_string();
 
         let mut upload_part = async |buf: &mut BytesMut, i: i32| -> crate::error::Result<()> {
-            if !cfg!(feature = "no-upload") {
-                use actix_web::web::Buf;
-                let upload_part_res = state
-                    .s3
-                    .upload_part()
-                    .key(&key)
-                    .bucket(&state.bucket_name)
-                    .upload_id(&upload_id)
-                    .body(ByteStream::from(buf.copy_to_bytes(buf.len())))
+            use actix_web::web::Buf;
+            let upload_part_res = state
+                .s3
+                .upload_part()
+                .key(&key)
+                .bucket(&state.bucket_name)
+                .upload_id(&upload_id)
+                .body(ByteStream::from(buf.copy_to_bytes(buf.len())))
+                .part_number(i)
+                .send()
+                .await?;
+            parts.push(
+                CompletedPart::builder()
+                    .e_tag(upload_part_res.e_tag.unwrap_or_default())
                     .part_number(i)
-                    .send()
-                    .await?;
-                parts.push(
-                    CompletedPart::builder()
-                        .e_tag(upload_part_res.e_tag.unwrap_or_default())
-                        .part_number(i)
-                        .build(),
-                );
-            }
+                    .build(),
+            );
             Ok(())
         };
 
@@ -92,26 +86,67 @@ pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'s
 
         write.shutdown().await?;
 
-        if cfg!(not(feature = "no-upload")) {
-            let completed = CompletedMultipartUpload::builder()
-                .set_parts(Some(parts))
-                .build();
+        let completed = CompletedMultipartUpload::builder()
+            .set_parts(Some(parts))
+            .build();
 
-            state
-                .s3
-                .complete_multipart_upload()
-                .bucket(&state.bucket_name)
-                .key(&key)
-                .multipart_upload(completed)
-                .upload_id(upload_id)
-                .send()
-                .await?;
-            debug!("finished {key} upload");
-        }
+        state
+            .s3
+            .complete_multipart_upload()
+            .bucket(&state.bucket_name)
+            .key(&key)
+            .multipart_upload(completed)
+            .upload_id(upload_id)
+            .send()
+            .await?;
+        debug!("finished {key} upload");
 
         if let Ok(task_res) = classify.into_future().await {
             match task_res {
-                Ok(c) => info!("{c:?}"),
+                Ok(c) => {
+                    let id =
+                        sqlx::query!("INSERT INTO replay (path) VALUES ($1) RETURNING (id)", &key)
+                            .fetch_one(&state.db)
+                            .await?
+                            .id;
+
+                    sqlx::query!(
+                        r#"INSERT INTO replay_territory (replay_id, territory)
+                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
+                        id,
+                        &c.zones.iter().map(|z| *z as i32).collect::<Vec<_>>()
+                    )
+                    .execute(&state.db)
+                    .await?;
+
+                    sqlx::query!(
+                        r#"INSERT INTO replay_cfc (replay_id, cfc)
+                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
+                        id,
+                        &c.cfcs.iter().map(|z| *z as i32).collect::<Vec<_>>()
+                    )
+                    .execute(&state.db)
+                    .await?;
+
+                    sqlx::query!(
+                        r#"INSERT INTO replay_oid (replay_id, actor_oid)
+                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
+                        id,
+                        &c.enemies.iter().map(|z| *z as i32).collect::<Vec<_>>()
+                    )
+                    .execute(&state.db)
+                    .await?;
+
+                    sqlx::query!(
+                        r#"INSERT INTO replay_nameid (replay_id, actor_nameid)
+                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
+                        id,
+                        &c.names.iter().map(|z| *z as i32).collect::<Vec<_>>()
+                    )
+                    .execute(&state.db)
+                    .await?;
+                }
+
                 Err(e) => error!("{e}"),
             }
         }
