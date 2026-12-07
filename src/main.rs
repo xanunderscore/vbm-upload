@@ -51,10 +51,16 @@ struct AllowedUsers {
 async fn main() -> std::io::Result<()> {
     env_logger::init_from_env(Env::default().default_filter_or("info"));
 
-    let url =
-        PgConnectOptions::from_url(&Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap())
-            .expect("parse failure!")
-            .log_statements(log::LevelFilter::Info);
+    let mut url = Url::parse("postgres://vbm@database/vbm").expect("Failed to parse database URL");
+
+    if let Ok(env) = std::env::var("POSTGRES_PASSWORD") {
+        url.set_password(Some(env.as_str()))
+            .expect("Failed to set password");
+    }
+
+    let url = PgConnectOptions::from_url(&url)
+        .expect("parse failure!")
+        .log_statements(log::LevelFilter::Info);
 
     let db = PgPool::connect_with(url).await.expect("connect!");
 

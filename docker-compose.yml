@@ -20,9 +20,12 @@ services:
       SESSION_KEY: /app/data/session.key
     env_file:
       - ./secrets/aws.txt
+      - ./secrets/db.txt
       - ./secrets/oidc.txt
     volumes:
       - app-data:/app/data
+    depends_on:
+      - database
 
   database:
     image: postgres:latest
@@ -33,8 +36,6 @@ services:
       POSTGRES_DB: vbm
     volumes:
       - database:/var/lib/postgresql
-    ports:
-      - 5566:5432
 
   nginx:
     image: nginx:latest

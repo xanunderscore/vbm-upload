@@ -1,4 +1,5 @@
 use actix_multipart::Multipart;
+use actix_web::HttpResponse;
 use actix_web::web::BytesMut;
 use actix_web::{post, web::Data};
 use aws_sdk_s3::primitives::ByteStream;
@@ -14,7 +15,7 @@ use crate::replay::Classifier;
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
 #[post("/uploadv2")]
-pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'static str> {
+pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<HttpResponse> {
     while let Some(mut body) = payload
         .try_next()
         .await
@@ -152,5 +153,5 @@ pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<&'s
         }
     }
 
-    Ok("OK")
+    Ok(HttpResponse::Created().body("OK"))
 }
