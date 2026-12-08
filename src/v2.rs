@@ -9,7 +9,7 @@ pub mod upload;
 #[repr(u8)]
 #[derive(FromPrimitive, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
-    None = 0,
+    ADV = 0,
     GLA = 1,
     PGL = 2,
     MRD = 3,
@@ -66,4 +66,5 @@ pub fn v2(scope: Scope) -> Scope {
         .service(upload::post_upload)
         .service(upload::put_upload)
         .service(list::list)
+        .service(list::show)
 }

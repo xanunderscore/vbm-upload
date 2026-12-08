@@ -71,7 +71,7 @@ impl Classifier {
                     }
                 }
                 ReplayFrame::ActorCreate { oid, enemy, nameid } => {
-                    if enemy {
+                    if enemy && oid != 0x233C {
                         this.enemies.insert((oid, nameid));
                     }
                 }

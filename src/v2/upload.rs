@@ -44,7 +44,8 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
     state: &AppState,
     mut body: S,
 ) -> crate::error::Result<()> {
-    let key = format!("blob/{}.log", Uuid::new_v4());
+    let uuid = Uuid::new_v4().to_string();
+    let key = format!("blob/{uuid}.log");
     let mut parts = vec![];
     let mut i = 1i32;
 
@@ -132,7 +133,7 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
                     r#"
                     INSERT INTO replay (path, player_class, player_level)
                     VALUES ($1, $2, $3) RETURNING (id)"#,
-                    &key,
+                    &uuid,
                     c.player.map(|p| p.class as i16),
                     c.player.map(|p| p.level as i16)
                 )
@@ -158,12 +159,18 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
                 .execute(&state.db)
                 .await?;
 
+                let (o, n): (Vec<i32>, Vec<i32>) = c
+                    .enemies
+                    .into_iter()
+                    .map(|e| (e.0 as i32, e.1 as i32))
+                    .unzip();
+
                 sqlx::query!(
                     r#"INSERT INTO replay_actor (replay_id, oid, nameid)
                         (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))"#,
                     id,
-                    &c.enemies.iter().map(|e| e.0 as i32).collect::<Vec<_>>(),
-                    &c.enemies.iter().map(|e| e.1 as i32).collect::<Vec<_>>(),
+                    &o,
+                    &n,
                 )
                 .execute(&state.db)
                 .await?;

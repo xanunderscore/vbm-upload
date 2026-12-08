@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO replay_actor (replay_id, oid, nameid)\n                        (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc5c534c5d0eb65cdde0a9084ca75337e12bedb043d7b095837ad000d06c6446"
+}

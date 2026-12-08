@@ -1,6 +1,6 @@
 CREATE TABLE replay (
     id serial primary key,
-    path varchar(512) not null,
+    path varchar(48) not null unique,
     player_class smallint,
     player_level smallint
 );

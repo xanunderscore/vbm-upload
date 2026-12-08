@@ -30,6 +30,8 @@ pub enum VbmError {
     Multipart(#[from] MultipartError),
     #[error("{0}")]
     BadRequest(String),
+    #[error("{0}")]
+    NotFound(String),
 }
 
 impl<E: std::error::Error + 'static, R: std::fmt::Debug + 'static> From<SdkError<E, R>>
@@ -58,6 +60,7 @@ impl ResponseError for VbmError {
             VbmError::Http(error) => error.as_response_error().status_code(),
             VbmError::Payload(p) => p.status_code(),
             VbmError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            VbmError::NotFound(_) => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
