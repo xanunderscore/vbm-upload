@@ -24,6 +24,7 @@ pub fn webpage(body: Markup) -> Markup {
                 style type="text/css" { (include_str!("../static/style.css")) }
                 script src="/static/amixan-browser.user.js" defer {}
                 script src="/static/listing-browser.js" defer {}
+                script src="/static/inline.js" defer {}
             }
             body {
                 h1 { a href="/list/" { "vbm-upload" } }

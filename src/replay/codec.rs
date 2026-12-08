@@ -8,6 +8,7 @@ use crate::replay::classifier::ClassifierError;
 
 pub struct ReplayCodec {
     version: i32,
+    player: bool,
     searcher: AhoCorasick,
 }
 
@@ -15,6 +16,7 @@ impl ReplayCodec {
     pub fn new() -> Self {
         Self {
             version: 0,
+            player: false,
             searcher: AhoCorasick::new(&[b"VER ", b"ACT+", b"ZONE"]).unwrap(),
         }
     }
@@ -25,6 +27,7 @@ pub enum ReplayFrame {
     Version,
     Zone { territory: u16, cfc: u16 },
     ActorCreate { oid: u32, nameid: u32, enemy: bool },
+    Player { class: u8, level: i32 },
 }
 
 impl Decoder for ReplayCodec {
@@ -103,9 +106,15 @@ impl ReplayCodec {
                     nameid = src.try_get_u32_le()?; // nameid
                 }
                 src.try_get_u16_le()?; // actor type
-                src.try_get_u8()?; // class
-                if self.version >= 12 {
-                    src.try_get_i32_le()?; // level
+                let class = src.try_get_u8()?; // class
+                let level = if self.version >= 12 {
+                    src.try_get_i32_le()? // level
+                } else {
+                    0
+                };
+                if oid == 0 && !self.player {
+                    self.player = true;
+                    return Ok(ReplayFrame::Player { class, level });
                 }
                 // posrot
                 src.try_get_f32_le()?;

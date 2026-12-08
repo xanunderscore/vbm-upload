@@ -128,10 +128,17 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
     if let Ok(task_res) = classify.into_future().await {
         match task_res {
             Ok(c) => {
-                let id = sqlx::query!("INSERT INTO replay (path) VALUES ($1) RETURNING (id)", &key)
-                    .fetch_one(&state.db)
-                    .await?
-                    .id;
+                let id = sqlx::query!(
+                    r#"
+                    INSERT INTO replay (path, player_class, player_level)
+                    VALUES ($1, $2, $3) RETURNING (id)"#,
+                    &key,
+                    c.player.map(|p| p.class as i16),
+                    c.player.map(|p| p.level as i16)
+                )
+                .fetch_one(&state.db)
+                .await?
+                .id;
 
                 sqlx::query!(
                     r#"INSERT INTO replay_territory (replay_id, territory)
@@ -151,17 +158,15 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
                 .execute(&state.db)
                 .await?;
 
-                for enemy in c.enemies {
-                    sqlx::query!(
-                        r#"INSERT INTO replay_actor (replay_id, oid, nameid)
-                            VALUES ($1, $2, $3)"#,
-                        id,
-                        enemy.0 as i32,
-                        enemy.1 as i32
-                    )
-                    .execute(&state.db)
-                    .await?;
-                }
+                sqlx::query!(
+                    r#"INSERT INTO replay_actor (replay_id, oid, nameid)
+                        (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))"#,
+                    id,
+                    &c.enemies.iter().map(|e| e.0 as i32).collect::<Vec<_>>(),
+                    &c.enemies.iter().map(|e| e.1 as i32).collect::<Vec<_>>(),
+                )
+                .execute(&state.db)
+                .await?;
             }
 
             Err(e) => error!("{e}"),

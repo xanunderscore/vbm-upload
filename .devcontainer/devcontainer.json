@@ -8,7 +8,8 @@
         "rust-lang.rust-analyzer",
         "ms-azuretools.vscode-containers",
         "be5invis.toml",
-        "fill-labs.dependi"
+        "fill-labs.dependi",
+        "mutantdino.resourcemonitor"
       ]
     }
   },

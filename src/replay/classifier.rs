@@ -27,8 +27,15 @@ impl From<TryGetError> for ClassifierError {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Player {
+    pub class: u8,
+    pub level: i32,
+}
+
 #[derive(Debug, Default)]
 pub struct Classifier {
+    pub player: Option<Player>,
     pub zones: HashSet<u16>,
     pub cfcs: HashSet<u16>,
     pub enemies: HashSet<(u32, u32)>,
@@ -67,6 +74,12 @@ impl Classifier {
                     if enemy {
                         this.enemies.insert((oid, nameid));
                     }
+                }
+                ReplayFrame::Player { class, level } => {
+                    if this.player.is_some() {
+                        warn!("player was already set, this shouldn't happen");
+                    }
+                    this.player = Some(Player { class, level });
                 }
                 ReplayFrame::Version => {}
             }
