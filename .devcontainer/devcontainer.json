@@ -14,8 +14,9 @@
     }
   },
   "features": {
-    "ghcr.io/devcontainers/features/aws-cli": {
-      "version": "latest"
+    "ghcr.io/devcontainers/features/aws-cli:1": {},
+    "ghcr.io/devcontainers/features/docker-outside-of-docker": {
+      "moby": false
     },
     "ghcr.io/devcontainers/features/common-utils": {
       "installZsh": true,

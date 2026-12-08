@@ -1,3 +1,5 @@
+name: vbm-upload
+
 services:
   uploader:
     image: fsouza/s3-upload-proxy
