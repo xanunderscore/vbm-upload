@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO replay_actor (replay_id, oid, nameid)\n                            VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0cd372674d7d4017c75cfd5f573ab567c22a9f5783dc7d4f8e79a688435d0b6"
+}

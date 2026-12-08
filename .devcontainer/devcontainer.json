@@ -25,6 +25,5 @@
     }
   },
   "remoteUser": "vbm",
-  "forwardPorts": [8080],
-  "onCreateCommand": "cargo install sqlx-cli watchexec-cli"
+  "forwardPorts": [8080]
 }

@@ -5,24 +5,16 @@ CREATE TABLE replay (
 
 CREATE TABLE replay_territory (
     replay_id integer REFERENCES replay (id),
-    territory integer,
-    UNIQUE (replay_id, territory)
+    territory integer
 );
 
 CREATE TABLE replay_cfc (
     replay_id integer REFERENCES replay (id),
-    cfc integer,
-    UNIQUE (replay_id, cfc)
+    cfc integer
 );
 
-CREATE TABLE replay_oid (
+CREATE TABLE replay_actor (
     replay_id integer REFERENCES replay (id),
-    actor_oid integer,
-    UNIQUE (replay_id, actor_oid)
-);
-
-CREATE TABLE replay_nameid (
-    replay_id integer REFERENCES replay (id),
-    actor_nameid integer,
-    UNIQUE (replay_id, actor_nameid)
+    oid integer,
+    nameid integer
 );

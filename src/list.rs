@@ -14,7 +14,7 @@ pub struct ListParams {
     pub token: Option<String>,
 }
 
-fn webpage(body: Markup) -> Markup {
+pub fn webpage(body: Markup) -> Markup {
     html! {
         (DOCTYPE)
         html {

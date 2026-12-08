@@ -14,7 +14,7 @@ use crate::replay::Classifier;
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
-#[post("/uploadv2")]
+#[post("/upload")]
 pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<HttpResponse> {
     while let Some(mut body) = payload
         .try_next()
@@ -129,23 +129,17 @@ pub async fn upload(state: Data<AppState>, mut payload: Multipart) -> Result<Htt
                     .execute(&state.db)
                     .await?;
 
-                    sqlx::query!(
-                        r#"INSERT INTO replay_oid (replay_id, actor_oid)
-                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
-                        id,
-                        &c.enemies.iter().map(|z| *z as i32).collect::<Vec<_>>()
-                    )
-                    .execute(&state.db)
-                    .await?;
-
-                    sqlx::query!(
-                        r#"INSERT INTO replay_nameid (replay_id, actor_nameid)
-                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
-                        id,
-                        &c.names.iter().map(|z| *z as i32).collect::<Vec<_>>()
-                    )
-                    .execute(&state.db)
-                    .await?;
+                    for enemy in c.enemies {
+                        sqlx::query!(
+                            r#"INSERT INTO replay_actor (replay_id, oid, nameid)
+                            VALUES ($1, $2, $3)"#,
+                            id,
+                            enemy.0 as i32,
+                            enemy.1 as i32
+                        )
+                        .execute(&state.db)
+                        .await?;
+                    }
                 }
 
                 Err(e) => error!("{e}"),

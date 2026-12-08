@@ -1,5 +1,6 @@
 use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
 use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
+use oauth2::reqwest;
 use thiserror::Error;
 
 pub type Result<T, E = VbmError> = std::result::Result<T, E>;
@@ -20,6 +21,10 @@ pub enum VbmError {
     S3(Box<dyn std::error::Error>),
     #[error("{0}")]
     Sql(#[from] sqlx::Error),
+    #[error("{0}")]
+    Reqwest(#[from] reqwest::Error),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
     #[error("{0}")]
     BadRequest(String),
 }
@@ -50,11 +55,7 @@ impl ResponseError for VbmError {
             VbmError::Http(error) => error.as_response_error().status_code(),
             VbmError::Payload(p) => p.status_code(),
             VbmError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            VbmError::Io { .. }
-            | VbmError::ByteStream { .. }
-            | VbmError::S3 { .. }
-            | VbmError::Sql { .. }
-            | VbmError::Url { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }

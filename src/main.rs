@@ -27,8 +27,8 @@ mod error;
 mod list;
 mod replay;
 mod stream;
-mod upload;
 mod util;
+mod v2;
 mod zip;
 
 #[derive(Debug)]
@@ -97,9 +97,9 @@ async fn main() -> std::io::Result<()> {
             .service(list::list)
             .service(list::raw)
             .service(zip::zip)
-            .service(upload::upload)
             .service(web::redirect("/", "/list/"))
             .service(Files::new("/static", "./static"))
+            .service(v2::v2(web::scope("/v2")))
             .app_data(Data::clone(&appstate))
             .wrap(
                 SessionMiddleware::builder(CookieSessionStore::default(), key.clone())

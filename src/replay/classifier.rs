@@ -31,8 +31,7 @@ impl From<TryGetError> for ClassifierError {
 pub struct Classifier {
     pub zones: HashSet<u16>,
     pub cfcs: HashSet<u16>,
-    pub enemies: HashSet<u32>,
-    pub names: HashSet<u32>,
+    pub enemies: HashSet<(u32, u32)>,
 }
 
 impl Classifier {
@@ -66,8 +65,7 @@ impl Classifier {
                 }
                 ReplayFrame::ActorCreate { oid, enemy, nameid } => {
                     if enemy {
-                        this.enemies.insert(oid);
-                        this.names.insert(nameid);
+                        this.enemies.insert((oid, nameid));
                     }
                 }
                 ReplayFrame::Version => {}
