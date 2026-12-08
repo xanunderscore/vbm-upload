@@ -1,3 +1,4 @@
+use actix_multipart::MultipartError;
 use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
 use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
 use oauth2::reqwest;
@@ -25,6 +26,8 @@ pub enum VbmError {
     Reqwest(#[from] reqwest::Error),
     #[error("{0}")]
     Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Multipart(#[from] MultipartError),
     #[error("{0}")]
     BadRequest(String),
 }
