@@ -24,12 +24,18 @@ use crate::auth::{generate_key, login_redirect};
 
 mod auth;
 mod error;
-mod list;
 mod replay;
 mod stream;
 mod util;
-mod v2;
-mod zip;
+mod v1 {
+    pub mod list;
+    pub mod zip;
+}
+mod v2 {
+    pub mod list;
+    pub mod upload;
+    pub mod zip;
+}
 
 #[derive(Debug)]
 struct AppState {
@@ -94,12 +100,23 @@ async fn main() -> std::io::Result<()> {
         App::new()
             .service(auth::login)
             .service(auth::callback)
-            .service(list::list)
-            .service(list::raw)
-            .service(zip::zip)
-            .service(web::redirect("/", "/list/"))
             .service(Files::new("/static", "./static"))
-            .service(v2::v2(web::scope("/v2")))
+            .service(
+                web::scope("/v1")
+                    .service(v1::list::list)
+                    .service(v1::list::raw)
+                    .service(v1::zip::zip)
+                    .service(web::redirect("/", "list/")),
+            )
+            .service(
+                web::scope("")
+                    .service(v2::upload::post_upload)
+                    .service(v2::upload::put_upload)
+                    .service(v2::list::list)
+                    .service(v2::list::view)
+                    .service(v2::list::raw)
+                    .service(v2::zip::zip),
+            )
             .app_data(Data::clone(&appstate))
             .wrap(
                 SessionMiddleware::builder(CookieSessionStore::default(), key.clone())

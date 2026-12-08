@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT * FROM replay WHERE\n            (cardinality($1::int[]) = 0 OR EXISTS(SELECT 1 FROM replay_territory tt WHERE tt.replay_id = replay.id AND tt.territory = ANY($1))) AND\n            (cardinality($2::int[]) = 0 OR EXISTS(SELECT 1 FROM replay_cfc cfc WHERE cfc.replay_id = replay.id AND cfc.cfc = ANY($2))) AND\n            (cardinality($3::int[]) = 0 OR EXISTS(SELECT 1 FROM replay_actor a WHERE a.replay_id = replay.id AND a.oid = ANY($3)))\n            LIMIT $4\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "player_class",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "player_class"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "player_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "player_level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "Int4Array",
+        "Int4Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d021d2a09f60bbea77cf90d448f2864e1de3d1e732283c7f168c9c8cdf648573"
+}

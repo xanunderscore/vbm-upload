@@ -1,13 +1,20 @@
 use actix_web::{
-    HttpRequest, get,
+    HttpRequest, HttpResponse, get,
+    http::header,
     web::{self, Data},
 };
 use maud::{Markup, Render, html};
 use num_traits::FromPrimitive as _;
 
-use crate::{AppState, auth::LoggedInUser, list::webpage, util::RenderExt as _, v2::Class};
+use crate::{
+    AppState,
+    auth::LoggedInUser,
+    stream::ByteStreamStream,
+    util::{Class, OptionExt, RenderExt as _, SdkGetExt},
+    v1::list::webpage,
+};
 
-#[get("/")]
+#[get("/", name = "v2/list")]
 pub async fn list(
     _: LoggedInUser,
     st: Data<AppState>,
@@ -21,7 +28,7 @@ pub async fn list(
         ul {
             @for r in all {
                 li {
-                    a href=(req.url_for("show", [&r.path])?) {
+                    a href=(req.url_for("v2/view", [&r.path])?) {
                         (r.path)
                     }
                 }
@@ -30,8 +37,8 @@ pub async fn list(
     }))
 }
 
-#[get("/{key}")]
-pub async fn show(
+#[get("/view/{key}", name = "v2/view")]
+pub async fn view(
     _: LoggedInUser,
     st: Data<AppState>,
     req: HttpRequest,
@@ -39,7 +46,7 @@ pub async fn show(
 ) -> crate::error::Result<Markup> {
     let key = key.into_inner();
 
-    let Some(replay) = sqlx::query!(
+    let replay = sqlx::query!(
         r#"
             SELECT replay.player_class, replay.player_level,
                 array(SELECT territory FROM replay_territory WHERE replay_id = replay.id ORDER BY territory) as "territory!",
@@ -52,12 +59,26 @@ pub async fn show(
         )
         .fetch_optional(&st.db)
         .await?
-    else {
-        return Err(crate::error::VbmError::NotFound(format!("Not found: {key}")));
-    };
+        .or_404()?;
+
+    struct ReplayHeader {
+        level: Option<i16>,
+        class: Option<i16>,
+    }
+
+    impl Render for ReplayHeader {
+        fn render(&self) -> Markup {
+            html! {
+                "L" (self.level.unwrap_or(0)) " "
+                (self.class.and_then(Class::from_i16).unwrap_or(Class::ADV))
+            }
+        }
+    }
 
     Ok(webpage(html! {
-        a href=(req.url_for("show", [&key])?) { (key) }
+        a href=(req.url_for("v2/view", [&key])?) { (key) }
+        " "
+        a href=(req.url_for("v2/raw", [&key])?) { "[download]" }
         p { (ReplayHeader { level: replay.player_level, class: replay.player_class }) }
         p { "Territories: " (replay.territory.into_iter().map(|i| html! {
             span data-field="tt" data-value=(i) { (i) }
@@ -76,16 +97,28 @@ pub async fn show(
     }))
 }
 
-struct ReplayHeader {
-    level: Option<i16>,
-    class: Option<i16>,
-}
+#[get("/raw/{key}", name = "v2/raw")]
+pub async fn raw(
+    _: LoggedInUser,
+    st: Data<AppState>,
+    key: web::Path<String>,
+) -> crate::error::Result<HttpResponse> {
+    let key = key.into_inner();
 
-impl Render for ReplayHeader {
-    fn render(&self) -> Markup {
-        html! {
-            "L" (self.level.unwrap_or(0)) " "
-            (self.class.and_then(Class::from_i16).unwrap_or(Class::ADV))
-        }
-    }
+    let obj = st
+        .s3
+        .get_object()
+        .bucket(&st.bucket_name)
+        .key(format!("blob/{key}.log"))
+        .send()
+        .await
+        .optional()?
+        .or_404()?;
+
+    Ok(HttpResponse::Ok()
+        .append_header((
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{key}.log\""),
+        ))
+        .streaming(ByteStreamStream::new(obj.body)))
 }

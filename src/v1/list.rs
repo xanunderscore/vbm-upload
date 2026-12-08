@@ -7,7 +7,7 @@ use crate::AppState;
 use crate::auth::LoggedInUser;
 use crate::error::Result;
 use crate::stream::ByteStreamStream;
-use crate::util::RefstrExt as _;
+use crate::util::{Http404Ext, OptionExt, RefstrExt as _, SdkGetExt};
 
 #[derive(Debug, Deserialize)]
 pub struct ListParams {
@@ -21,20 +21,20 @@ pub fn webpage(body: Markup) -> Markup {
             head {
                 meta charset="utf-8";
                 title { "vbm-upload" }
-                style type="text/css" { (include_str!("../static/style.css")) }
+                style type="text/css" { (include_str!("../../static/style.css")) }
                 script src="/static/amixan-browser.user.js" defer {}
                 script src="/static/listing-browser.js" defer {}
                 script src="/static/inline.js" defer {}
             }
             body {
-                h1 { a href="/list/" { "vbm-upload" } }
+                h1 { a href="/" { "vbm-upload" } }
                 (body)
             }
         }
     }
 }
 
-#[get("/list/{path:.*}")]
+#[get("/list/{path:.*}", name = "v1/list")]
 pub async fn list(
     req: HttpRequest,
     _: LoggedInUser,
@@ -65,7 +65,7 @@ pub async fn list(
         @if let Some(sub) = prefix {
             p {
                 (sub) " (" (response.contents().len()) " items) "
-                a href=(req.url_for("zip", [sub])?) { "[download all]" }
+                a href=(req.url_for("v1/zip", [sub])?) { "[download all]" }
             }
         }
 
@@ -73,7 +73,7 @@ pub async fn list(
             @for pref in response.common_prefixes() {
                 @if let Some(p) = pref.prefix() {
                     li {
-                        a href=(req.url_for("list", [p])?) {
+                        a href=(req.url_for("v1/list", [p])?) {
                             (p.try_strip_prefix_m(prefix))
                         }
                     }
@@ -83,7 +83,7 @@ pub async fn list(
             @for item in response.contents() {
                 @if let Some(k) = item.key() {
                     li {
-                        a href=(req.url_for("raw", [k])?) {
+                        a href=(req.url_for("v1/raw", [k])?) {
                             (k.try_strip_prefix_m(prefix))
                         }
                         " " (item.size().unwrap_or(0)) " bytes"
@@ -98,16 +98,13 @@ pub async fn list(
     }))
 }
 
-#[get("/raw/{path:.+}")]
+#[get("/raw/{path:.+}", name = "v1/raw")]
 async fn raw(
     _: LoggedInUser,
     path: actix_web::web::Path<(String,)>,
     app: Data<AppState>,
 ) -> Result<HttpResponse> {
-    let path = path.into_inner().0;
-    if path.is_empty() {
-        return Err(actix_web::error::ErrorNotFound("not found").into());
-    };
+    let path = path.into_inner().0.filter_404(|p| !p.is_empty())?;
 
     let obj = app
         .s3
@@ -116,7 +113,8 @@ async fn raw(
         .key(path)
         .send()
         .await
-        .map_err(|e| actix_web::error::ErrorNotFound(e))?;
+        .optional()?
+        .or_404()?;
 
     Ok(HttpResponse::Ok().streaming(ByteStreamStream::new(obj.body)))
 }

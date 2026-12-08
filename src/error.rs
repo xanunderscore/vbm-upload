@@ -1,5 +1,6 @@
 use actix_multipart::MultipartError;
 use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
+use async_zip::error::ZipError;
 use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
 use oauth2::reqwest;
 use thiserror::Error;
@@ -29,9 +30,7 @@ pub enum VbmError {
     #[error("{0}")]
     Multipart(#[from] MultipartError),
     #[error("{0}")]
-    BadRequest(String),
-    #[error("{0}")]
-    NotFound(String),
+    Zip(#[from] ZipError),
 }
 
 impl<E: std::error::Error + 'static, R: std::fmt::Debug + 'static> From<SdkError<E, R>>
@@ -44,13 +43,13 @@ impl<E: std::error::Error + 'static, R: std::fmt::Debug + 'static> From<SdkError
 
 impl<'a> From<&'a str> for VbmError {
     fn from(value: &'a str) -> Self {
-        Self::BadRequest(value.into())
+        Self::Http(actix_web::error::ErrorBadRequest(value.to_string()))
     }
 }
 
 impl From<String> for VbmError {
     fn from(value: String) -> Self {
-        Self::BadRequest(value)
+        Self::Http(actix_web::error::ErrorBadRequest(value))
     }
 }
 
@@ -59,8 +58,6 @@ impl ResponseError for VbmError {
         match self {
             VbmError::Http(error) => error.as_response_error().status_code(),
             VbmError::Payload(p) => p.status_code(),
-            VbmError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            VbmError::NotFound(_) => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

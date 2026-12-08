@@ -21,6 +21,7 @@ futures-core = "0.3.34"
 futures-util = "0.3.34"
 http-body = "1.1.0"
 http-body-util = "0.1.5"
+itertools = "0.15.0"
 log = "0.4.35"
 maud = { version = "0.27.0", features = ["actix-web"] }
 num-derive = "0.5.1"
