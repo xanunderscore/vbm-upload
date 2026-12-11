@@ -6,6 +6,8 @@ use aws_sdk_s3::{
 use extend::ext;
 use maud::{Markup, Render, html};
 use num_derive::FromPrimitive;
+use serde::Deserialize;
+use url::{Url, UrlQuery};
 
 #[ext]
 pub impl<'a> &'a str {
@@ -100,6 +102,17 @@ pub impl<T> Result<T, SdkError<GetObjectError, HttpResponse>> {
     }
 }
 
+#[ext]
+pub impl Url {
+    fn with_query<F: FnOnce(&mut form_urlencoded::Serializer<'_, UrlQuery<'_>>)>(
+        mut self,
+        f: F,
+    ) -> Self {
+        f(self.query_pairs_mut().clear());
+        self
+    }
+}
+
 #[repr(u8)]
 #[derive(FromPrimitive, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
@@ -154,3 +167,13 @@ impl Display for Class {
         write!(f, "{self:?}")
     }
 }
+
+// #[derive(Debug, Deserialize)]
+// pub enum FilterCategory {
+//     #[serde(rename = "tt")]
+//     Territory,
+//     #[serde(rename = "cfc")]
+//     CFC,
+//     #[serde(rename = "oid")]
+//     ActorOID,
+// }

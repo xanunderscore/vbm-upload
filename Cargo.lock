@@ -4231,6 +4231,7 @@ dependencies = [
  "aws-smithy-types",
  "env_logger",
  "extend",
+ "form_urlencoded",
  "futures-core",
  "futures-util",
  "http-body 1.1.0",

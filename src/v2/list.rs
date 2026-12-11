@@ -1,48 +1,67 @@
 use actix_web::{
-    HttpRequest, HttpResponse, get,
+    HttpRequest, HttpResponse,
+    error::UrlGenerationError,
+    get,
     http::header,
     web::{self, Data},
 };
 use maud::{Markup, Render, html};
 use num_traits::FromPrimitive as _;
+use serde::Deserialize;
+use url::Url;
 
 use crate::{
     AppState,
     auth::LoggedInUser,
     stream::ByteStreamStream,
-    util::{Class, OptionExt, RenderExt as _, SdkGetExt},
+    util::{Class, OptionExt, RenderExt as _, SdkGetExt, UrlExt},
     v1::list::webpage,
 };
 
 #[get("/", name = "v2/list")]
 pub async fn list(
     _: LoggedInUser,
-    st: Data<AppState>,
     req: HttpRequest,
+    app: Data<AppState>,
 ) -> crate::error::Result<Markup> {
-    let all = sqlx::query!(r#"SELECT * from replay"#)
-        .fetch_all(&st.db)
-        .await?;
+    let territories = sqlx::query!(r#"SELECT territory as "territory!", count(*) as "count!" FROM replay_territory GROUP BY territory ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
+    let cfcs = sqlx::query!(r#"SELECT cfc as "cfc!", count(*) as "count!" FROM replay_cfc GROUP BY cfc ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
 
     Ok(webpage(html! {
+        h4 { "Territories" }
         ul {
-            @for r in all {
+            @for tt in territories {
                 li {
-                    a href=(req.url_for("v2/view", [&r.path])?) {
-                        (r.path)
-                    }
+                    span data-field="tt" data-value=(tt.territory) { (tt.territory) } " - " (tt.count) " rows "
+                    a href=(zip_key(&req, "tt", tt.territory)?) { "[download]" }
+                }
+            }
+        }
+        h4 { "CFCs" }
+        ul {
+            @for cfc in cfcs {
+                li {
+                    span data-field="cfc" data-value=(cfc.cfc) { (cfc.cfc) } " - " (cfc.count) " rows "
+                    a href=(zip_key(&req, "cfc", cfc.cfc)?) { "[download]" }
                 }
             }
         }
     }))
 }
 
+fn zip_key(req: &HttpRequest, key: &'static str, tt: i32) -> Result<Url, UrlGenerationError> {
+    Ok(req.url_for("v2/zip", [] as [&str; 0])?.with_query(|q| {
+        q.append_pair(key, &tt.to_string())
+            .append_pair("count", "50");
+    }))
+}
+
 #[get("/view/{key}", name = "v2/view")]
 pub async fn view(
     _: LoggedInUser,
-    st: Data<AppState>,
-    req: HttpRequest,
     key: web::Path<String>,
+    app: Data<AppState>,
+    req: HttpRequest,
 ) -> crate::error::Result<Markup> {
     let key = key.into_inner();
 
@@ -57,7 +76,7 @@ pub async fn view(
         "#,
         key,
         )
-        .fetch_optional(&st.db)
+        .fetch_optional(&app.db)
         .await?
         .or_404()?;
 
@@ -100,15 +119,15 @@ pub async fn view(
 #[get("/raw/{key}", name = "v2/raw")]
 pub async fn raw(
     _: LoggedInUser,
-    st: Data<AppState>,
     key: web::Path<String>,
+    app: Data<AppState>,
 ) -> crate::error::Result<HttpResponse> {
     let key = key.into_inner();
 
-    let obj = st
+    let obj = app
         .s3
         .get_object()
-        .bucket(&st.bucket_name)
+        .bucket(&app.bucket_name)
         .key(format!("blob/{key}.log"))
         .send()
         .await

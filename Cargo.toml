@@ -17,6 +17,7 @@ aws-sdk-s3 = "1.84.0"
 aws-smithy-types = { version = "1.9.5", features = ["byte-stream-poll-next"] }
 env_logger = "0.11.12"
 extend = "1.2.0"
+form_urlencoded = "1.2.3"
 futures-core = "0.3.34"
 futures-util = "0.3.34"
 http-body = "1.1.0"

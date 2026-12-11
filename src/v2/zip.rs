@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::{AppState, auth::LoggedInUser, v1::zip::zip_objects};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 pub struct Filters {
     #[serde(default, deserialize_with = "commas")]
     tt: Vec<i32>,
@@ -70,7 +70,10 @@ pub async fn zip(
             "Content-Disposition",
             format!("attachment; filename=\"{filename}\""),
         ))
-        .streaming(zip_objects(app, matched.into_iter().map(|r| r.path))))
+        .streaming(zip_objects(
+            app,
+            matched.into_iter().map(|r| format!("blob/{}.log", r.path)),
+        )))
 }
 
 fn commas<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<i32>, D::Error> {

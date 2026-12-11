@@ -92,7 +92,7 @@ pub async fn zip_entries<W: AsyncWrite + Unpin, I: IntoIterator<Item = String>>(
             info!("wrote {bytes} bytes");
             entry.into_inner().close().await?;
         } else {
-            debug!("skipping file {o} (missing from bucket)");
+            info!("skipping file {o} (missing from bucket)");
         }
     }
 

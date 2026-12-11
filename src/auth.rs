@@ -124,7 +124,7 @@ pub async fn callback(
 
     session.insert("user", obj.username)?;
 
-    Ok(Redirect::to("/list/").see_other())
+    Ok(Redirect::to("/").see_other())
 }
 
 fn get_client()
