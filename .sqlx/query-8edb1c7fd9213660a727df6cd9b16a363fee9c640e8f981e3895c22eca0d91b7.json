@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT cfc as \"cfc!\", count(*) as \"count!\"\n        FROM replay_cfc\n        GROUP BY cfc\n        ORDER BY \"count!\" DESC, cfc ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cfc!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "replay_cfc",
+            "name": "cfc"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "8edb1c7fd9213660a727df6cd9b16a363fee9c640e8f981e3895c22eca0d91b7"
+}

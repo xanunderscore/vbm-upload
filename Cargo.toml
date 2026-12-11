@@ -21,7 +21,6 @@ futures-core = "0.3.34"
 futures-util = "0.3.34"
 http-body = "1.1.0"
 http-body-util = "0.1.5"
-itertools = "0.15.0"
 log = "0.4.35"
 maud = { version = "0.27.0", features = ["axum"] }
 num-derive = "0.5.1"
@@ -41,7 +40,8 @@ tokio = { version = "1.54.1", features = ["io-util", "rt-multi-thread", "sync"] 
 tokio-stream = "0.1.19"
 tokio-util = { version = "0.7.20", features = ["compat", "io"] }
 toml = "1.2.3"
-tower-http = { version = "0.7.1", features = ["fs", "trace"] }
+tower-http = { version = "0.7.1", features = ["fs", "normalize-path", "trace"] }
+tower-layer = "0.3.3"
 tower-sessions = "0.15.0"
 tower-sessions-file-store = "0.3.0"
 url = "2.5.9"

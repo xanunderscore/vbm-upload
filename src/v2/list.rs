@@ -16,7 +16,7 @@ use crate::{
     v2::zip::ZipV2,
 };
 
-pub fn webpage(body: Markup) -> Markup {
+fn webpage_impl(root: &'static str, body: Markup) -> Markup {
     html! {
         (DOCTYPE)
         html {
@@ -29,11 +29,19 @@ pub fn webpage(body: Markup) -> Markup {
                 script src="/static/inline.js" defer {}
             }
             body {
-                h1 { a href="/" { "vbm-upload" } }
+                h1 { a href=(root) { "vbm-upload" } }
                 (body)
             }
         }
     }
+}
+
+pub fn webpage_v1(body: Markup) -> Markup {
+    webpage_impl("/v1/list", body)
+}
+
+pub fn webpage(body: Markup) -> Markup {
+    webpage_impl("/", body)
 }
 
 #[derive(Deserialize, TypedPath)]
@@ -46,8 +54,26 @@ pub async fn list(
     _: LoggedInUser,
     State(app): State<AppState>,
 ) -> crate::error::Result<Markup> {
-    let territories = sqlx::query!(r#"SELECT territory as "territory!", count(*) as "count!" FROM replay_territory GROUP BY territory ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
-    let cfcs = sqlx::query!(r#"SELECT cfc as "cfc!", count(*) as "count!" FROM replay_cfc GROUP BY cfc ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
+    let territories = sqlx::query!(
+        r#"
+        SELECT territory as "territory!", count(*) as "count!"
+        FROM replay_territory
+        GROUP BY territory
+        ORDER BY "count!" DESC, territory ASC
+        "#
+    )
+    .fetch_all(&app.db)
+    .await?;
+    let cfcs = sqlx::query!(
+        r#"
+        SELECT cfc as "cfc!", count(*) as "count!"
+        FROM replay_cfc
+        GROUP BY cfc
+        ORDER BY "count!" DESC, cfc ASC
+        "#
+    )
+    .fetch_all(&app.db)
+    .await?;
 
     Ok(webpage(html! {
         h4 { "Territories" }

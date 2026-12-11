@@ -1,10 +1,15 @@
 #[macro_use]
 extern crate log;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::Router;
+use axum::extract::Request;
+use axum::response::Redirect;
+use axum::routing::get;
+use axum::{Router, ServiceExt};
 use axum_extra::routing::RouterExt;
 use env_logger::Env;
 use oauth2::PkceCodeVerifier;
@@ -13,8 +18,10 @@ use serde::Deserialize;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool};
 use tokio::sync::Mutex;
+use tower_http::normalize_path::NormalizePathLayer;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
+use tower_layer::Layer as _;
 use tower_sessions::SessionManagerLayer;
 use tower_sessions_file_store::FileSessionStorage;
 use url::Url;
@@ -24,10 +31,10 @@ mod error;
 mod replay;
 mod stream;
 mod util;
-// mod v1 {
-//     pub mod list;
-//     pub mod zip;
-// }
+mod v1 {
+    pub mod list;
+    pub mod zip;
+}
 mod v2 {
     pub mod list;
     pub mod upload;
@@ -91,9 +98,13 @@ async fn main() -> std::io::Result<()> {
         enforce_auth: std::env::var("VBM_DISABLE_AUTH").is_err(),
     };
 
-    let session_layer = SessionManagerLayer::new(FileSessionStorage::new())
-        .with_secure(false)
-        .with_same_site(tower_sessions::cookie::SameSite::Lax);
+    let session_layer = SessionManagerLayer::new(FileSessionStorage::new_in_folder(
+        std::env::var("SESSION_DIR")
+            .map(|d| Cow::Owned(PathBuf::from(d)))
+            .unwrap_or(Cow::Borrowed(Path::new(".sessions"))),
+    ))
+    .with_secure(false)
+    .with_same_site(tower_sessions::cookie::SameSite::Lax);
 
     let app = Router::new()
         .typed_get(auth::callback)
@@ -106,6 +117,17 @@ async fn main() -> std::io::Result<()> {
                 .typed_get(v2::list::raw)
                 .typed_get(v2::zip::zip),
         )
+        .merge(
+            Router::new()
+                .route("/v1", get(|| async { Redirect::permanent("/v1/list") }))
+                .route(
+                    "/v1/list",
+                    get(|a, b, c| v1::list::list(crate::v1::list::ListV1::from(""), a, b, c)),
+                )
+                .typed_get(v1::list::list)
+                .typed_get(v1::list::raw)
+                .typed_get(v1::zip::zip),
+        )
         .nest_service("/static", ServeDir::new("static"))
         .layer(session_layer)
         .layer(TraceLayer::new_for_http())
@@ -113,46 +135,11 @@ async fn main() -> std::io::Result<()> {
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
 
-    axum::serve(listener, app).await
-
-    /*
-    HttpServer::new(move || {
-        App::new()
-            .service(auth::login)
-            .service(auth::callback)
-            .service(Files::new("/static", "./static"))
-            .service(
-                web::scope("/v1")
-                    .service(v1::list::list)
-                    .service(v1::list::raw)
-                    .service(v1::zip::zip)
-                    .service(web::redirect("/", "list/")),
-            )
-            .service(
-                web::scope("")
-                    .service(v2::upload::post_upload)
-                    .service(v2::upload::put_upload)
-                    .service(v2::list::list)
-                    .service(v2::list::view)
-                    .service(v2::list::raw)
-                    .service(v2::zip::zip),
-            )
-            .app_data(Data::clone(&appstate))
-            .wrap(
-                SessionMiddleware::builder(CookieSessionStore::default(), key.clone())
-                    .session_lifecycle(SessionLifecycle::PersistentSession(
-                        PersistentSession::default(),
-                    ))
-                    .cookie_secure(false)
-                    .cookie_content_security(CookieContentSecurity::Private)
-                    .cookie_http_only(true)
-                    .build(),
-            )
-            .wrap(ErrorHandlers::new().handler(StatusCode::UNAUTHORIZED, login_redirect))
-            .wrap(Logger::default())
-    })
-    .bind(("0.0.0.0", 8080))?
-    .run()
+    axum::serve(
+        listener,
+        ServiceExt::<Request>::into_make_service(
+            NormalizePathLayer::trim_trailing_slash().layer(app),
+        ),
+    )
     .await
-    */
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT * from replay",
+  "query": "\n        SELECT * FROM replay WHERE\n            ($1::int IS NULL OR EXISTS(SELECT 1 FROM replay_territory tt WHERE tt.replay_id = replay.id AND tt.territory = $1)) AND\n            ($2::int IS NULL OR EXISTS(SELECT 1 FROM replay_cfc cfc WHERE cfc.replay_id = replay.id AND cfc.cfc = $2)) AND\n            ($3::int IS NULL OR EXISTS(SELECT 1 FROM replay_actor a WHERE a.replay_id = replay.id AND a.oid = $3))\n            LIMIT $4\n        ",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,12 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -58,5 +63,5 @@
       true
     ]
   },
-  "hash": "dd4aa68def961c868243dfdc48298bd420306928c1c908947bd289f9c8f42b9f"
+  "hash": "736dde30b5e1229de373e0c44a9f2e447accdde5f5f63d8ae14d6fd233bc5e92"
 }

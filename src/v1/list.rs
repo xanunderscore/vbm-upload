@@ -1,28 +1,44 @@
-use actix_web::web::Data;
-use actix_web::{HttpRequest, HttpResponse, get};
-use maud::{DOCTYPE, Markup, html};
-use serde::Deserialize;
+use axum::body::Body;
+use axum::extract::{Query, State};
+use axum::response::Response;
+use axum_extra::routing::TypedPath;
+use maud::{Markup, html};
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::auth::LoggedInUser;
 use crate::error::Result;
 use crate::stream::ByteStreamStream;
-use crate::util::{Http404Ext, OptionExt, RefstrExt as _, SdkGetExt};
+use crate::util::{OptionExt, RefstrExt as _, SdkGetExt};
+use crate::v1::zip::ZipV1;
+use crate::v2::list::webpage_v1;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize, TypedPath)]
+#[typed_path("/v1/list/{path}")]
+pub struct ListV1 {
+    path: String,
+}
+
+impl<'a> From<&'a str> for ListV1 {
+    fn from(value: &'a str) -> Self {
+        Self {
+            path: value.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct ListParams {
     pub token: Option<String>,
 }
 
-#[get("/list/{path:.*}", name = "v1/list")]
 pub async fn list(
-    req: HttpRequest,
+    ListV1 { path }: ListV1,
     _: LoggedInUser,
-    path: actix_web::web::Path<(String,)>,
-    cont: actix_web::web::Query<ListParams>,
-    app: Data<AppState>,
+    Query(cont): Query<ListParams>,
+    State(app): State<AppState>,
 ) -> Result<Markup> {
-    let path = Some(path.into_inner().0).filter(|p| p.len() > 0);
+    let path = Some(path).filter(|p| p.len() > 0);
     let prefix = path.as_deref();
 
     let response = app
@@ -35,17 +51,11 @@ pub async fn list(
         .send()
         .await?;
 
-    let next = response.next_continuation_token().map(|n| {
-        let mut u = req.full_url();
-        u.query_pairs_mut().clear().append_pair("token", n);
-        u
-    });
-
-    Ok(webpage(html! {
+    Ok(webpage_v1(html! {
         @if let Some(sub) = prefix {
             p {
                 (sub) " (" (response.contents().len()) " items) "
-                a href=(req.url_for("v1/zip", [sub])?) { "[download all]" }
+                a href=(ZipV1::from(sub)) { "[download all]" }
             }
         }
 
@@ -53,7 +63,7 @@ pub async fn list(
             @for pref in response.common_prefixes() {
                 @if let Some(p) = pref.prefix() {
                     li {
-                        a href=(req.url_for("v1/list", [p])?) {
+                        a href=(ListV1::from(p)) {
                             (p.try_strip_prefix_m(prefix))
                         }
                     }
@@ -63,7 +73,7 @@ pub async fn list(
             @for item in response.contents() {
                 @if let Some(k) = item.key() {
                     li {
-                        a href=(req.url_for("v1/raw", [k])?) {
+                        a href=(RawV1::from(k)) {
                             (k.try_strip_prefix_m(prefix))
                         }
                         " " (item.size().unwrap_or(0)) " bytes"
@@ -72,19 +82,36 @@ pub async fn list(
             }
         }
 
-        @if let Some(n) = next {
-            a href=(n) { "next page" }
+        @if let Some(n) = response.next_continuation_token() {
+            a href=(ListV1::from("").with_query_params(ListParams {
+                token: Some(n.to_string())
+            })) { "next page" }
         }
     }))
 }
 
-#[get("/raw/{path:.+}", name = "v1/raw")]
-async fn raw(
+#[derive(Deserialize, TypedPath)]
+#[typed_path("/v1/raw/{*path}")]
+pub struct RawV1 {
+    path: String,
+}
+
+impl<'a> From<&'a str> for RawV1 {
+    fn from(value: &'a str) -> Self {
+        Self {
+            path: value.to_string(),
+        }
+    }
+}
+
+pub async fn raw(
+    RawV1 { path }: RawV1,
     _: LoggedInUser,
-    path: actix_web::web::Path<(String,)>,
-    app: Data<AppState>,
-) -> Result<HttpResponse> {
-    let path = path.into_inner().0.filter_404(|p| !p.is_empty())?;
+    State(app): State<AppState>,
+) -> Result<Response> {
+    if path.is_empty() {
+        return Err(crate::error::VbmError::NotFound("path".into()));
+    }
 
     let obj = app
         .s3
@@ -96,5 +123,7 @@ async fn raw(
         .optional()?
         .or_404()?;
 
-    Ok(HttpResponse::Ok().streaming(ByteStreamStream::new(obj.body)))
+    Ok(Response::new(Body::from_stream(ByteStreamStream::new(
+        obj.body,
+    ))))
 }

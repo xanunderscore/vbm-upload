@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT territory as \"territory!\", count(*) as \"count!\"\n        FROM replay_territory\n        GROUP BY territory\n        ORDER BY \"count!\" DESC, territory ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "territory!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "replay_territory",
+            "name": "territory"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "2d03d15b28587657c4c3841cd53da695bc7c38966063340029ce0218ebf289c2"
+}

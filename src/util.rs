@@ -1,13 +1,20 @@
-use std::{cell::Cell, fmt::Display};
+use std::fmt::Display;
 
 use aws_sdk_s3::{
     config::http::HttpResponse, error::SdkError, operation::get_object::GetObjectError,
 };
+use axum::{
+    body::Body,
+    http::{
+        HeaderValue,
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+    },
+    response::{IntoResponse, Response},
+};
+use bytes::Bytes;
 use extend::ext;
-use maud::{Markup, Render, html};
-use num_derive::FromPrimitive;
+use futures_core::TryStream;
 use serde::Deserialize;
-use url::{Url, UrlQuery};
 
 #[ext]
 pub impl<'a> &'a str {
@@ -25,35 +32,6 @@ pub impl<'a> &'a str {
 
     fn try_strip_suffix(self, suffix: &str) -> &'a str {
         self.strip_suffix(suffix).unwrap_or(self)
-    }
-}
-
-struct Interp<A, B> {
-    items: Cell<Option<A>>,
-    interp: B,
-}
-
-impl<A: Render, B: Render, I: IntoIterator<Item = A>> Render for Interp<I, B> {
-    fn render(&self) -> Markup {
-        let items = self.items.take().expect("render() was called already");
-        html! {
-            @for (index, item) in items.into_iter().enumerate() {
-                @if index > 0 {
-                    (&self.interp)
-                }
-                (item)
-            }
-        }
-    }
-}
-
-#[ext(name = RenderExt)]
-pub impl<A: Render, B: Render, I: IntoIterator<Item = A>> I {
-    fn interp(self, interp: B) -> impl Render {
-        Interp {
-            items: Cell::new(Some(self)),
-            interp,
-        }
     }
 }
 
@@ -85,72 +63,6 @@ pub impl<T> Result<T, SdkError<GetObjectError, HttpResponse>> {
     }
 }
 
-#[ext]
-pub impl Url {
-    fn with_query<F: FnOnce(&mut form_urlencoded::Serializer<'_, UrlQuery<'_>>)>(
-        mut self,
-        f: F,
-    ) -> Self {
-        f(self.query_pairs_mut().clear());
-        self
-    }
-}
-
-#[repr(u8)]
-#[derive(FromPrimitive, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Class {
-    ADV = 0,
-    GLA = 1,
-    PGL = 2,
-    MRD = 3,
-    LNC = 4,
-    ARC = 5,
-    CNJ = 6,
-    THM = 7,
-    CRP = 8,
-    BSM = 9,
-    ARM = 10,
-    GSM = 11,
-    LTW = 12,
-    WVR = 13,
-    ALC = 14,
-    CUL = 15,
-    MIN = 16,
-    BTN = 17,
-    FSH = 18,
-    PLD = 19,
-    MNK = 20,
-    WAR = 21,
-    DRG = 22,
-    BRD = 23,
-    WHM = 24,
-    BLM = 25,
-    ACN = 26,
-    SMN = 27,
-    SCH = 28,
-    ROG = 29,
-    NIN = 30,
-    MCH = 31,
-    DRK = 32,
-    AST = 33,
-    SAM = 34,
-    RDM = 35,
-    BLU = 36,
-    GNB = 37,
-    DNC = 38,
-    RPR = 39,
-    SGE = 40,
-    VPR = 41,
-    PCT = 42,
-    BST = 43,
-}
-
-impl Display for Class {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub enum FilterCategory {
     #[serde(rename = "tt")]
@@ -172,5 +84,45 @@ impl Display for FilterCategory {
                 Self::ActorOID => "oid",
             }
         )
+    }
+}
+
+pub struct Attachment {
+    pub filename: String,
+    pub body: Body,
+}
+
+impl Attachment {
+    pub fn new<L: Into<String>, S: TryStream + Send + 'static>(name: L, body: S) -> Self
+    where
+        S::Ok: Into<Bytes>,
+        S::Error: Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+    {
+        Self {
+            filename: name.into(),
+            body: Body::from_stream(body),
+        }
+    }
+}
+
+impl IntoResponse for Attachment {
+    fn into_response(self) -> axum::response::Response {
+        let mut resp = Response::new(self.body);
+
+        resp.headers_mut().insert(
+            CONTENT_TYPE,
+            HeaderValue::from_str("application/zip").unwrap(),
+        );
+        let x = dbg!(format!(
+            "attachment; filename*=UTF-8''{}",
+            axum_extra::__private::utf8_percent_encode(
+                &self.filename,
+                axum_extra::__private::PATH_SEGMENT
+            )
+        ));
+        resp.headers_mut()
+            .insert(CONTENT_DISPOSITION, HeaderValue::from_str(&x).unwrap());
+
+        resp
     }
 }

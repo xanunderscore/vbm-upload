@@ -19,7 +19,7 @@ services:
     environment:
       OID_REDIRECT: "http://browse.amixan.com/oauth2/callback"
       BUCKET_NAME: vbm-upload
-      SESSION_KEY: /app/data/session.key
+      SESSION_DIR: /app/data/session
     env_file:
       - ./secrets/aws.txt
       - ./secrets/db.txt

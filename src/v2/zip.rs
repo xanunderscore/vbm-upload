@@ -1,13 +1,5 @@
 use async_zip::{ZipEntryBuilder, tokio::write::ZipFileWriter};
-use axum::{
-    body::Body,
-    extract::{Query, State},
-    http::{
-        HeaderValue,
-        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
-    },
-    response::Response,
-};
+use axum::extract::{Query, State};
 use axum_extra::routing::TypedPath;
 use bytes::Bytes;
 use futures_core::Stream;
@@ -21,7 +13,7 @@ use tokio_util::{
 use crate::{
     AppState,
     auth::LoggedInUser,
-    util::{FilterCategory, SdkGetExt as _},
+    util::{Attachment, FilterCategory, SdkGetExt as _},
 };
 
 #[derive(Deserialize, Debug)]
@@ -47,7 +39,7 @@ pub async fn zip(
     _: LoggedInUser,
     f: Query<Filters>,
     State(app): State<AppState>,
-) -> crate::error::Result<Response> {
+) -> crate::error::Result<Attachment> {
     let mut tt: Option<i32> = None;
     let mut cfc: Option<i32> = None;
     let mut oid: Option<i32> = None;
@@ -75,19 +67,13 @@ pub async fn zip(
 
     let filename = format!("logs-{filename_extra}.zip");
 
-    let mut resp = Response::new(Body::from_stream(zip_objects(
-        app,
-        matched.into_iter().map(|r| format!("blob/{}.log", r.path)),
-    )));
-
-    resp.headers_mut().insert(
-        CONTENT_DISPOSITION,
-        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))?,
-    );
-    resp.headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_str("application/zip")?);
-
-    Ok(resp)
+    Ok(Attachment::new(
+        filename,
+        zip_objects(
+            app,
+            matched.into_iter().map(|r| format!("blob/{}.log", r.path)),
+        ),
+    ))
 }
 
 pub fn zip_objects<I: Iterator<Item = String> + Send + 'static>(

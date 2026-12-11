@@ -21,6 +21,7 @@ pub enum VbmError {
     Forbidden,
     #[error("{0}")]
     NotFound(String),
+    #[allow(dead_code)]
     #[error("{0}")]
     BadRequest(String),
     #[error("{0}: {1}")]
