@@ -1,56 +1,50 @@
-use std::future::Future;
-use std::pin::Pin;
-
-use actix_session::Session;
-use actix_web::cookie::Key;
-use actix_web::http::{StatusCode, header};
-use actix_web::middleware::ErrorHandlerResponse;
-use actix_web::web::{Data, Query, Redirect};
-use actix_web::{FromRequest, Responder, error, get};
+use axum::extract::{FromRequestParts, Query, State};
+use axum::response::Redirect;
+use axum_extra::routing::TypedPath;
 use oauth2::basic::BasicClient;
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
     PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use tower_sessions::Session;
 
 use crate::AppState;
+use crate::error::VbmError;
 
-pub struct LoggedInUser {
-    #[allow(dead_code)]
-    pub username: String,
-}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct LoggedInUser(pub String);
 
-impl FromRequest for LoggedInUser {
-    type Error = error::Error;
+impl FromRequestParts<AppState> for LoggedInUser {
+    type Rejection = VbmError;
 
-    type Future = Pin<Box<dyn Future<Output = Result<Self, Self::Error>>>>;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        if !state.enforce_auth {
+            return Ok(Self("anyone".into()));
+        }
 
-    fn from_request(req: &actix_web::HttpRequest, _: &mut actix_web::dev::Payload) -> Self::Future {
-        let req = req.clone();
-        Box::pin(async move {
-            let appstate = <Data<AppState> as FromRequest>::extract(&req).await?;
-            if !appstate.enforce_auth {
-                return Ok(LoggedInUser {
-                    username: "user".into(),
-                });
-            }
-            let sess = Session::extract(&req).await.unwrap();
-            if let Ok(Some(u)) = sess.get("user") {
-                return if appstate.allowed_users.contains(&u) {
-                    Ok(LoggedInUser { username: u })
+        let session = Session::from_request_parts(parts, state).await?;
+        match session.get::<LoggedInUser>("user").await {
+            Ok(Some(l)) => {
+                if state.known_users.users.contains(&l.0) {
+                    Ok(l)
                 } else {
-                    Err(error::ErrorForbidden("Unauthorized"))
-                };
+                    Err(VbmError::Forbidden)
+                }
             }
-
-            Err(error::ErrorUnauthorized("Unauthorized"))
-        })
+            _ => Err(VbmError::Unauthorized),
+        }
     }
 }
 
-#[get("/login")]
-pub async fn login(data: Data<AppState>) -> impl Responder {
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/login")]
+pub struct Login;
+
+pub async fn login(_: Login, State(app): State<AppState>) -> Redirect {
     let client = get_client();
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
@@ -62,17 +56,17 @@ pub async fn login(data: Data<AppState>) -> impl Responder {
         .url();
 
     {
-        data.auth
+        app.auth
             .lock()
             .await
             .insert(csrf_token.into_secret(), pkce_verifier);
     }
 
-    Redirect::to(auth_url.to_string()).temporary()
+    Redirect::temporary(&auth_url.to_string())
 }
 
 #[derive(Debug, Deserialize)]
-struct AuthFields {
+pub struct AuthFields {
     pub code: AuthorizationCode,
     pub state: CsrfToken,
 }
@@ -82,18 +76,22 @@ struct DiscordWhoami {
     pub username: String,
 }
 
-#[get("/oauth2/callback")]
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/oauth2/callback")]
+pub struct AuthCallback;
+
 pub async fn callback(
-    fields: Query<AuthFields>,
-    data: Data<AppState>,
+    _: AuthCallback,
+    Query(fields): Query<AuthFields>,
+    State(app): State<AppState>,
     session: Session,
-) -> actix_web::Result<Redirect> {
+) -> crate::error::Result<Redirect> {
     let pkce: PkceCodeVerifier;
 
     {
-        let mut auth = data.auth.lock().await;
-        let Some(tok) = auth.remove(fields.0.state.secret()) else {
-            return Err(error::ErrorUnauthorized("Bad request"));
+        let mut auth = app.auth.lock().await;
+        let Some(tok) = auth.remove(fields.state.secret()) else {
+            return Err(crate::error::VbmError::Unauthorized);
         };
         pkce = tok;
     }
@@ -101,30 +99,34 @@ pub async fn callback(
     let result = get_client()
         .exchange_code(fields.code.clone())
         .set_pkce_verifier(pkce)
-        .request_async(&data.http)
-        .await
-        .map_err(error::ErrorInternalServerError)?;
+        .request_async(&app.http)
+        .await?;
 
-    let whoami = data
+    let whoami = app
         .http
         .get("https://discord.com/api/v10/users/@me")
         .bearer_auth(result.access_token().secret())
         .send()
         .await
-        .and_then(|x| x.error_for_status())
-        .map_err(error::ErrorInternalServerError)?;
+        .and_then(|x| x.error_for_status())?;
 
-    let body = whoami
-        .text()
-        .await
-        .map_err(error::ErrorInternalServerError)?;
+    let body = whoami.text().await?;
 
-    let obj =
-        serde_json::from_str::<DiscordWhoami>(&body).map_err(error::ErrorInternalServerError)?;
+    let obj = serde_json::from_str::<DiscordWhoami>(&body)?;
 
-    session.insert("user", obj.username)?;
+    info!(
+        "user was already {:?}",
+        session.get::<LoggedInUser>("user").await?
+    );
 
-    Ok(Redirect::to("/").see_other())
+    session.insert("user", LoggedInUser(obj.username)).await?;
+
+    info!(
+        "user was set to {:?}",
+        session.get::<LoggedInUser>("user").await?
+    );
+
+    Ok(Redirect::to("/"))
 }
 
 fn get_client()
@@ -140,32 +142,4 @@ fn get_client()
     .set_redirect_uri(
         RedirectUrl::new(std::env::var("OID_REDIRECT").expect("OID_REDIRECT not set")).unwrap(),
     )
-}
-
-pub fn login_redirect<B>(
-    mut res: actix_web::dev::ServiceResponse<B>,
-) -> actix_web::Result<ErrorHandlerResponse<B>> {
-    *res.response_mut().status_mut() = StatusCode::TEMPORARY_REDIRECT;
-    res.response_mut()
-        .headers_mut()
-        .insert(header::LOCATION, header::HeaderValue::from_static("/login"));
-
-    Ok(ErrorHandlerResponse::Response(res.map_into_left_body()))
-}
-
-pub fn generate_key() -> std::io::Result<Key> {
-    let file = std::env::var("SESSION_KEY").expect("SESSION_KEY not set");
-
-    if let Some(dirname) = std::path::Path::new(&file).parent() {
-        std::fs::create_dir_all(dirname)?;
-    }
-
-    if let Ok(bytes) = std::fs::read(&file) {
-        return Ok(Key::from(&bytes));
-    }
-
-    let k = Key::generate();
-
-    std::fs::write(file, &k.master())?;
-    Ok(k)
 }

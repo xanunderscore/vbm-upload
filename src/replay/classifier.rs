@@ -42,13 +42,13 @@ pub struct Classifier {
 }
 
 impl Classifier {
-    pub async fn run<R: AsyncRead + Unpin>(input: R) -> Result<Self, ClassifierError> {
+    pub async fn run<R: AsyncRead + Send + Unpin>(input: R) -> Result<Self, ClassifierError> {
         let mut input = BufReader::new(input);
         let mut magic = [0u8; 4];
 
         input.read_exact(&mut magic).await?;
 
-        let mut reader: Pin<Box<dyn AsyncRead>> = match &magic {
+        let mut reader: Pin<Box<dyn AsyncRead + Send>> = match &magic {
             b"BLCB" => Box::pin(BrotliDecoder::new(input)),
             b"BLOG" => Box::pin(input),
             _ => return Err(ClassifierError::UnrecognizedHeader(magic)),

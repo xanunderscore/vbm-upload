@@ -1,14 +1,13 @@
-use actix_multipart::Multipart;
-use actix_web::post;
-use actix_web::web::Bytes;
-use actix_web::web::BytesMut;
-use actix_web::web::Data;
-use actix_web::web::Payload;
-use actix_web::{HttpResponse, put};
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum_extra::extract::Multipart;
+use axum_extra::routing::TypedPath;
+use bytes::{Buf as _, Bytes, BytesMut};
 use futures_core::Stream;
 use futures_util::TryStreamExt as _;
+use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
@@ -18,26 +17,39 @@ use crate::replay::Classifier;
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
+#[derive(Deserialize, TypedPath)]
+#[typed_path("/upload")]
+pub struct UploadV2;
+
 // for curl -F
-#[post("/upload")]
-pub async fn post_upload(state: Data<AppState>, mut payload: Multipart) -> Result<HttpResponse> {
-    while let Some(body) = payload
-        .try_next()
-        .await
-        .map_err(|e| actix_web::error::ErrorBadRequest(e))?
-    {
-        upload_single(&*state, body.map_err(|e| e.into())).await?;
+pub async fn post_upload(
+    _: UploadV2,
+    State(state): State<AppState>,
+    mut payload: Multipart,
+) -> Result<(StatusCode, &'static str)> {
+    while let Some(body) = payload.next_field().await? {
+        upload_single(&state, body.map_err(|e| e.into())).await?;
     }
 
-    Ok(HttpResponse::Created().body("OK"))
+    Ok((StatusCode::CREATED, "OK"))
 }
 
 // for curl -T
-#[put("/upload")]
-pub async fn put_upload(state: Data<AppState>, payload: Payload) -> Result<HttpResponse> {
-    upload_single(&*state, payload.map_err(|e| e.into())).await?;
+pub async fn put_upload(
+    _: UploadV2,
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<(StatusCode, &'static str)> {
+    upload_single(
+        &state,
+        request
+            .into_body()
+            .into_data_stream()
+            .map_err(|e| crate::error::VbmError::Other(e.into())),
+    )
+    .await?;
 
-    Ok(HttpResponse::Created().body("OK"))
+    Ok((StatusCode::CREATED, "OK"))
 }
 
 async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
@@ -51,7 +63,7 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
 
     let (read, mut write) = tokio::io::simplex(BUF_MAX);
 
-    let classify = actix_web::rt::spawn(async { Classifier::run(read).await });
+    let classify = tokio::spawn(async { Classifier::run(read).await });
 
     debug!("starting upload for {key}");
     let upload_res = state
@@ -67,7 +79,6 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
         .to_string();
 
     let mut upload_part = async |buf: &mut BytesMut, i: i32| -> crate::error::Result<()> {
-        use actix_web::web::Buf;
         let upload_part_res = state
             .s3
             .upload_part()
@@ -89,11 +100,7 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
 
     let mut buffer = BytesMut::new();
 
-    while let Some(data) = body
-        .try_next()
-        .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?
-    {
+    while let Some(data) = body.try_next().await? {
         write.write_all(&data).await?;
         buffer.extend(data);
 

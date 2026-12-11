@@ -14,26 +14,6 @@ pub struct ListParams {
     pub token: Option<String>,
 }
 
-pub fn webpage(body: Markup) -> Markup {
-    html! {
-        (DOCTYPE)
-        html {
-            head {
-                meta charset="utf-8";
-                title { "vbm-upload" }
-                style type="text/css" { (include_str!("../../static/style.css")) }
-                script src="/static/amixan-browser.user.js" defer {}
-                script src="/static/listing-browser.js" defer {}
-                script src="/static/inline.js" defer {}
-            }
-            body {
-                h1 { a href="/" { "vbm-upload" } }
-                (body)
-            }
-        }
-    }
-}
-
 #[get("/list/{path:.*}", name = "v1/list")]
 pub async fn list(
     req: HttpRequest,

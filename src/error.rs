@@ -1,64 +1,82 @@
-use actix_multipart::MultipartError;
-use actix_web::{ResponseError, error::UrlGenerationError, http::StatusCode};
 use async_zip::error::ZipError;
-use aws_sdk_s3::{error::SdkError, primitives::ByteStreamError};
-use oauth2::reqwest;
+use aws_sdk_s3::error::SdkError;
+use axum::{
+    http::{StatusCode, header::InvalidHeaderValue},
+    response::{IntoResponse, Redirect},
+};
+use axum_extra::extract::multipart::MultipartError;
+use oauth2::{RequestTokenError, reqwest};
+use std::error::Error as StdError;
 use thiserror::Error;
 
 pub type Result<T, E = VbmError> = std::result::Result<T, E>;
 
-#[derive(Error, Debug)]
+#[derive(Debug, Error)]
 pub enum VbmError {
     #[error("{0}")]
-    Http(#[from] actix_web::Error),
+    Other(eyre::Error),
+    #[error("Unauthorized")]
+    Unauthorized,
+    #[error("Access denied")]
+    Forbidden,
     #[error("{0}")]
-    Io(#[from] std::io::Error),
+    NotFound(String),
     #[error("{0}")]
-    Payload(#[from] actix_web::error::PayloadError),
-    #[error("{0}")]
-    ByteStream(#[from] ByteStreamError),
-    #[error("{0}")]
-    Url(#[from] UrlGenerationError),
-    #[error("{0}")]
-    S3(Box<dyn std::error::Error>),
-    #[error("{0}")]
-    Sql(#[from] sqlx::Error),
-    #[error("{0}")]
-    Reqwest(#[from] reqwest::Error),
-    #[error("{0}")]
-    Json(#[from] serde_json::Error),
-    #[error("{0}")]
-    Multipart(#[from] MultipartError),
-    #[error("{0}")]
-    Zip(#[from] ZipError),
+    BadRequest(String),
+    #[error("{0}: {1}")]
+    Plain(StatusCode, &'static str),
 }
 
-impl<E: std::error::Error + 'static, R: std::fmt::Debug + 'static> From<SdkError<E, R>>
-    for VbmError
-{
-    fn from(value: SdkError<E, R>) -> Self {
-        Self::S3(Box::new(value))
+impl From<(StatusCode, &'static str)> for VbmError {
+    fn from((a, b): (StatusCode, &'static str)) -> Self {
+        Self::Plain(a, b)
     }
 }
 
-impl<'a> From<&'a str> for VbmError {
-    fn from(value: &'a str) -> Self {
-        Self::Http(actix_web::error::ErrorBadRequest(value.to_string()))
+macro_rules! impl_other {
+    ($t:ty) => {
+        impl From<$t> for VbmError {
+            fn from(value: $t) -> Self {
+                Self::Other(value.into())
+            }
+        }
+    };
+    ({$($constraints:tt)+}, $t:ty) => {
+        impl<$($constraints)+> From<$t> for VbmError {
+            fn from(value: $t) -> Self {
+                Self::Other(value.into())
+            }
+        }
     }
 }
 
-impl From<String> for VbmError {
-    fn from(value: String) -> Self {
-        Self::Http(actix_web::error::ErrorBadRequest(value))
-    }
-}
+impl_other!({ E: StdError + Send + Sync, T: oauth2::ErrorResponse + Send + Sync }, RequestTokenError<E, T>);
+impl_other!({ E: StdError + Send + Sync + 'static, R: std::fmt::Debug + Send + Sync + 'static }, SdkError<E, R>);
+impl_other!(InvalidHeaderValue);
+impl_other!(reqwest::Error);
+impl_other!(sqlx::Error);
+impl_other!(std::io::Error);
+impl_other!(MultipartError);
+impl_other!(serde_json::Error);
+impl_other!(tower_sessions::session::Error);
+impl_other!(ZipError);
 
-impl ResponseError for VbmError {
-    fn status_code(&self) -> actix_web::http::StatusCode {
+impl IntoResponse for VbmError {
+    fn into_response(self) -> axum::response::Response {
         match self {
-            VbmError::Http(error) => error.as_response_error().status_code(),
-            VbmError::Payload(p) => p.status_code(),
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
+            VbmError::Other(r) => {
+                error!("{r:?}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "An error occurred while processing the request.",
+                )
+                    .into_response()
+            }
+            VbmError::NotFound(n) => (StatusCode::NOT_FOUND, n).into_response(),
+            VbmError::BadRequest(n) => (StatusCode::BAD_REQUEST, n).into_response(),
+            VbmError::Forbidden => (StatusCode::FORBIDDEN, "Access denied").into_response(),
+            VbmError::Unauthorized => Redirect::temporary("/login").into_response(),
+            VbmError::Plain(a, b) => (a, b).into_response(),
         }
     }
 }

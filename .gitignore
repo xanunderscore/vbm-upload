@@ -1,5 +1,5 @@
 secrets/
-session.key
+.sessions
 target/
 users.toml
 static/registry.json

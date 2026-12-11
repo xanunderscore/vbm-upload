@@ -1,7 +1,7 @@
 use std::io::{Cursor, Seek};
 
-use actix_web::web::Buf;
 use aho_corasick::AhoCorasick;
+use bytes::{Buf, BytesMut};
 use tokio_util::codec::Decoder;
 
 use crate::replay::classifier::ClassifierError;
@@ -35,10 +35,7 @@ impl Decoder for ReplayCodec {
 
     type Error = ClassifierError;
 
-    fn decode(
-        &mut self,
-        src: &mut actix_web::web::BytesMut,
-    ) -> Result<Option<Self::Item>, Self::Error> {
+    fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
         if let Some(pos) = self.searcher.find(&src) {
             let id = pos.pattern().as_u32();
             let index = pos.start();
@@ -67,10 +64,7 @@ impl Decoder for ReplayCodec {
     }
 
     // can't tell eof apart since we're not really parsing the input per se
-    fn decode_eof(
-        &mut self,
-        buf: &mut actix_web::web::BytesMut,
-    ) -> Result<Option<Self::Item>, Self::Error> {
+    fn decode_eof(&mut self, buf: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
         self.decode(buf)
     }
 }

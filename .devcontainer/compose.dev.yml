@@ -13,6 +13,7 @@ services:
       SESSION_KEY: /workspace/session.key
       VBM_DISABLE_AUTH: "true"
       DATABASE_URL: "postgres://vbm@database/vbm"
+      RUST_LOG: "info,vbm_upload=debug,tower_http=trace"
     volumes:
       - .:/workspace:cached
     cap_add:

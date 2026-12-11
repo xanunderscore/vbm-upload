@@ -59,34 +59,17 @@ pub impl<A: Render, B: Render, I: IntoIterator<Item = A>> I {
 
 #[ext(name = OptionExt)]
 pub impl<A> Option<A> {
-    fn or_404(self) -> actix_web::error::Result<A> {
+    fn or_404(self) -> crate::error::Result<A> {
         self.or_404_with("Not found")
     }
 
     fn or_404_with<E: std::fmt::Debug + Display + 'static>(
         self,
         message: E,
-    ) -> actix_web::error::Result<A> {
-        self.ok_or_else(|| actix_web::error::ErrorNotFound(message))
+    ) -> crate::error::Result<A> {
+        self.ok_or_else(|| crate::error::VbmError::NotFound(message.to_string()))
     }
 }
-
-pub trait Http404Ext: Sized {
-    fn filter_404<F: FnOnce(&Self) -> bool>(self, filter: F) -> actix_web::error::Result<Self> {
-        Some(self).filter(filter).or_404()
-    }
-
-    #[allow(dead_code)]
-    fn filter_404_with<E: std::fmt::Debug + Display + 'static, F: FnOnce(&Self) -> bool>(
-        self,
-        message: E,
-        filter: F,
-    ) -> actix_web::error::Result<Self> {
-        Some(self).filter(filter).or_404_with(message)
-    }
-}
-
-impl<A> Http404Ext for A {}
 
 #[ext(name = SdkGetExt)]
 pub impl<T> Result<T, SdkError<GetObjectError, HttpResponse>> {
@@ -168,12 +151,26 @@ impl Display for Class {
     }
 }
 
-// #[derive(Debug, Deserialize)]
-// pub enum FilterCategory {
-//     #[serde(rename = "tt")]
-//     Territory,
-//     #[serde(rename = "cfc")]
-//     CFC,
-//     #[serde(rename = "oid")]
-//     ActorOID,
-// }
+#[derive(Debug, Deserialize)]
+pub enum FilterCategory {
+    #[serde(rename = "tt")]
+    Territory,
+    #[serde(rename = "cfc")]
+    CFC,
+    #[serde(rename = "oid")]
+    ActorOID,
+}
+
+impl Display for FilterCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}",
+            match self {
+                Self::Territory => "tt",
+                Self::CFC => "cfc",
+                Self::ActorOID => "oid",
+            }
+        )
+    }
+}

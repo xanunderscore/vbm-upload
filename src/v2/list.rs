@@ -1,28 +1,50 @@
-use actix_web::{
-    HttpRequest, HttpResponse,
-    error::UrlGenerationError,
-    get,
-    http::header,
-    web::{self, Data},
+use axum::{
+    body::Body,
+    extract::State,
+    http::{HeaderValue, header::CONTENT_DISPOSITION},
+    response::Response,
 };
-use maud::{Markup, Render, html};
-use num_traits::FromPrimitive as _;
+use axum_extra::routing::TypedPath;
+use maud::{DOCTYPE, Markup, html};
 use serde::Deserialize;
-use url::Url;
 
 use crate::{
     AppState,
     auth::LoggedInUser,
     stream::ByteStreamStream,
-    util::{Class, OptionExt, RenderExt as _, SdkGetExt, UrlExt},
-    v1::list::webpage,
+    util::{FilterCategory, OptionExt as _, SdkGetExt as _},
+    v2::zip::ZipV2,
 };
 
-#[get("/", name = "v2/list")]
+pub fn webpage(body: Markup) -> Markup {
+    html! {
+        (DOCTYPE)
+        html {
+            head {
+                meta charset="utf-8";
+                title { "vbm-upload" }
+                style type="text/css" { (include_str!("../../static/style.css")) }
+                script src="/static/amixan-browser.user.js" defer {}
+                script src="/static/listing-browser.js" defer {}
+                script src="/static/inline.js" defer {}
+            }
+            body {
+                h1 { a href="/" { "vbm-upload" } }
+                (body)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize, TypedPath)]
+#[typed_path("/")]
+pub struct ListV2;
+
+#[axum::debug_handler]
 pub async fn list(
+    _: ListV2,
     _: LoggedInUser,
-    req: HttpRequest,
-    app: Data<AppState>,
+    State(app): State<AppState>,
 ) -> crate::error::Result<Markup> {
     let territories = sqlx::query!(r#"SELECT territory as "territory!", count(*) as "count!" FROM replay_territory GROUP BY territory ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
     let cfcs = sqlx::query!(r#"SELECT cfc as "cfc!", count(*) as "count!" FROM replay_cfc GROUP BY cfc ORDER BY "count!" desc LIMIT 10"#).fetch_all(&app.db).await?;
@@ -33,7 +55,7 @@ pub async fn list(
             @for tt in territories {
                 li {
                     span data-field="tt" data-value=(tt.territory) { (tt.territory) } " - " (tt.count) " rows "
-                    a href=(zip_key(&req, "tt", tt.territory)?) { "[download]" }
+                    a href=(ZipV2 { category: FilterCategory::Territory, id: tt.territory }) { "[download]" }
                 }
             }
         }
@@ -42,88 +64,24 @@ pub async fn list(
             @for cfc in cfcs {
                 li {
                     span data-field="cfc" data-value=(cfc.cfc) { (cfc.cfc) } " - " (cfc.count) " rows "
-                    a href=(zip_key(&req, "cfc", cfc.cfc)?) { "[download]" }
+                    a href=(ZipV2 { category: FilterCategory::CFC, id: cfc.cfc }) { "[download]" }
                 }
             }
         }
     }))
 }
 
-fn zip_key(req: &HttpRequest, key: &'static str, tt: i32) -> Result<Url, UrlGenerationError> {
-    Ok(req.url_for("v2/zip", [] as [&str; 0])?.with_query(|q| {
-        q.append_pair(key, &tt.to_string())
-            .append_pair("count", "50");
-    }))
+#[derive(Deserialize, TypedPath)]
+#[typed_path("/raw/{key}")]
+pub struct GetRaw {
+    key: String,
 }
 
-#[get("/view/{key}", name = "v2/view")]
-pub async fn view(
-    _: LoggedInUser,
-    key: web::Path<String>,
-    app: Data<AppState>,
-    req: HttpRequest,
-) -> crate::error::Result<Markup> {
-    let key = key.into_inner();
-
-    let replay = sqlx::query!(
-        r#"
-            SELECT replay.player_class, replay.player_level,
-                array(SELECT territory FROM replay_territory WHERE replay_id = replay.id ORDER BY territory) as "territory!",
-                array(SELECT cfc FROM replay_cfc WHERE replay_id = replay.id ORDER BY cfc) as "cfc!",
-                array(SELECT json_array(oid, nameid) FROM replay_actor WHERE replay_id = replay.id ORDER BY (oid, nameid)) as "actor!"
-            FROM replay
-            WHERE replay.path = $1
-        "#,
-        key,
-        )
-        .fetch_optional(&app.db)
-        .await?
-        .or_404()?;
-
-    struct ReplayHeader {
-        level: Option<i16>,
-        class: Option<i16>,
-    }
-
-    impl Render for ReplayHeader {
-        fn render(&self) -> Markup {
-            html! {
-                "L" (self.level.unwrap_or(0)) " "
-                (self.class.and_then(Class::from_i16).unwrap_or(Class::ADV))
-            }
-        }
-    }
-
-    Ok(webpage(html! {
-        a href=(req.url_for("v2/view", [&key])?) { (key) }
-        " "
-        a href=(req.url_for("v2/raw", [&key])?) { "[download]" }
-        p { (ReplayHeader { level: replay.player_level, class: replay.player_class }) }
-        p { "Territories: " (replay.territory.into_iter().map(|i| html! {
-            span data-field="tt" data-value=(i) { (i) }
-        }).interp(", ")) }
-        p { "CFCs: " (replay.cfc.into_iter().map(|i| html! {
-            span data-field="cfc" data-value=(i) { (i) }
-        }).interp(", ")) }
-        p { "Actors: " (replay.actor.into_iter().map(|i| {
-            let [x,y] = i.as_array().unwrap().as_slice() else {
-                return Markup::default();
-            };
-            html! {
-                span data-field="nameid" data-value=(y) { (format!("{:#X}", x.as_u64().unwrap())) }
-            }
-        }).interp(", ")) }
-    }))
-}
-
-#[get("/raw/{key}", name = "v2/raw")]
 pub async fn raw(
+    GetRaw { key }: GetRaw,
     _: LoggedInUser,
-    key: web::Path<String>,
-    app: Data<AppState>,
-) -> crate::error::Result<HttpResponse> {
-    let key = key.into_inner();
-
+    app: State<AppState>,
+) -> crate::error::Result<Response> {
     let obj = app
         .s3
         .get_object()
@@ -134,10 +92,12 @@ pub async fn raw(
         .optional()?
         .or_404()?;
 
-    Ok(HttpResponse::Ok()
-        .append_header((
-            header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{key}.log\""),
-        ))
-        .streaming(ByteStreamStream::new(obj.body)))
+    let mut resp = Response::new(Body::from_stream(ByteStreamStream::new(obj.body)));
+
+    resp.headers_mut().insert(
+        CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{key}.log\""))?,
+    );
+
+    Ok(resp)
 }

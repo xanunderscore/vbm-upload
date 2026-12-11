@@ -2,15 +2,10 @@
 extern crate log;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use actix_files::Files;
-use actix_session::SessionMiddleware;
-use actix_session::config::{CookieContentSecurity, PersistentSession, SessionLifecycle};
-use actix_session::storage::CookieSessionStore;
-use actix_web::http::StatusCode;
-use actix_web::middleware::{ErrorHandlers, Logger};
-use actix_web::web::{self, Data};
-use actix_web::{App, HttpServer};
+use axum::Router;
+use axum_extra::routing::RouterExt;
 use env_logger::Env;
 use oauth2::PkceCodeVerifier;
 use oauth2::reqwest::ClientBuilder;
@@ -18,42 +13,44 @@ use serde::Deserialize;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool};
 use tokio::sync::Mutex;
+use tower_http::services::ServeDir;
+use tower_http::trace::TraceLayer;
+use tower_sessions::SessionManagerLayer;
+use tower_sessions_file_store::FileSessionStorage;
 use url::Url;
-
-use crate::auth::{generate_key, login_redirect};
 
 mod auth;
 mod error;
 mod replay;
 mod stream;
 mod util;
-mod v1 {
-    pub mod list;
-    pub mod zip;
-}
+// mod v1 {
+//     pub mod list;
+//     pub mod zip;
+// }
 mod v2 {
     pub mod list;
     pub mod upload;
     pub mod zip;
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct AppState {
     pub s3: aws_sdk_s3::Client,
     pub db: PgPool,
-    pub auth: Mutex<HashMap<String, PkceCodeVerifier>>,
+    pub auth: Arc<Mutex<HashMap<String, PkceCodeVerifier>>>,
     pub http: oauth2::reqwest::Client,
     pub bucket_name: String,
-    pub allowed_users: Vec<String>,
+    pub known_users: KnownUsers,
     pub enforce_auth: bool,
 }
 
-#[derive(Debug, Deserialize)]
-struct AllowedUsers {
-    users: Vec<String>,
+#[derive(Debug, Deserialize, Clone)]
+struct KnownUsers {
+    users: Arc<Vec<String>>,
 }
 
-#[actix_web::main]
+#[tokio::main]
 async fn main() -> std::io::Result<()> {
     env_logger::init_from_env(Env::default().default_filter_or("info"));
 
@@ -76,12 +73,12 @@ async fn main() -> std::io::Result<()> {
 
     let client = aws_sdk_s3::Client::new(&config);
 
-    let users = toml::from_str::<AllowedUsers>(
+    let known_users = toml::from_str::<KnownUsers>(
         &std::fs::read_to_string("users.toml").expect("users.toml missing"),
     )
     .unwrap();
 
-    let appstate = Data::new(AppState {
+    let appstate = AppState {
         s3: client,
         db,
         auth: Default::default(),
@@ -90,12 +87,35 @@ async fn main() -> std::io::Result<()> {
             .build()
             .expect("http client init failure"),
         bucket_name: std::env::var("BUCKET_NAME").expect("BUCKET_NAME not set"),
-        allowed_users: users.users,
+        known_users,
         enforce_auth: std::env::var("VBM_DISABLE_AUTH").is_err(),
-    });
+    };
 
-    let key = generate_key()?;
+    let session_layer = SessionManagerLayer::new(FileSessionStorage::new())
+        .with_secure(false)
+        .with_same_site(tower_sessions::cookie::SameSite::Lax);
 
+    let app = Router::new()
+        .typed_get(auth::callback)
+        .typed_get(auth::login)
+        .merge(
+            Router::new()
+                .typed_post(v2::upload::post_upload)
+                .typed_put(v2::upload::put_upload)
+                .typed_get(v2::list::list)
+                .typed_get(v2::list::raw)
+                .typed_get(v2::zip::zip),
+        )
+        .nest_service("/static", ServeDir::new("static"))
+        .layer(session_layer)
+        .layer(TraceLayer::new_for_http())
+        .with_state(appstate);
+
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
+
+    axum::serve(listener, app).await
+
+    /*
     HttpServer::new(move || {
         App::new()
             .service(auth::login)
@@ -134,4 +154,5 @@ async fn main() -> std::io::Result<()> {
     .bind(("0.0.0.0", 8080))?
     .run()
     .await
+    */
 }
