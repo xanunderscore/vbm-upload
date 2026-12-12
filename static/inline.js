@@ -58,7 +58,7 @@ const getFromXivapi = async (key, ids) => {
 /** @type {{[key: string]: {[id: string]: { el: Element, value: string }[]}}} */
 const nodes = {};
 
-document.querySelectorAll("[data-field]").forEach((el, key, parent) => {
+document.querySelectorAll("[data-field]").forEach((el) => {
   var field = el.getAttribute("data-field");
   if (field == null)
     return;
@@ -78,7 +78,7 @@ document.querySelectorAll("[data-field]").forEach((el, key, parent) => {
 
     Object.entries(v).forEach(([kk,vv]) => {
       vv.forEach(vvv => {
-        vvv.el.textContent = `${vvv.el.textContent} (${resolved[kk]})`;
+        vvv.el.textContent = `${vvv.el.textContent} ${resolved[kk]}`;
       })
     })
   }));

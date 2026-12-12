@@ -137,9 +137,8 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin
                 debug!("finished {key} upload");
 
                 let id = sqlx::query!(
-                    r#"
-                    INSERT INTO replay (path, player_class, player_level)
-                    VALUES ($1, $2, $3) RETURNING (id)"#,
+                    r#"INSERT INTO replay (path, player_class, player_level)
+                        VALUES ($1, $2, $3) RETURNING (id)"#,
                     &uuid,
                     c.player.map(|p| p.class as i16),
                     c.player.map(|p| p.level as i16)
