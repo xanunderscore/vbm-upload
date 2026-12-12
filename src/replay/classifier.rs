@@ -42,25 +42,31 @@ pub struct Classifier {
 }
 
 impl Classifier {
-    pub async fn run<R: AsyncRead + Send + Unpin>(input: R) -> Result<Self, ClassifierError> {
+    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R) -> Result<Self, ClassifierError> {
+        let data = Self::run_impl(&mut input).await;
+
+        // buffer needs to be fully consumed or the write end can't shutdown
+        let mut buf = vec![0u8; 64 * 1024];
+        while input.read(&mut buf).await? > 0 {}
+
+        data
+    }
+
+    async fn run_impl<R: AsyncRead + Send + Unpin>(input: &mut R) -> Result<Self, ClassifierError> {
         let mut input = BufReader::new(input);
         let mut magic = [0u8; 4];
 
         input.read_exact(&mut magic).await?;
 
-        let mut reader: Pin<Box<dyn AsyncRead + Send>> = match &magic {
-            b"BLCB" => Box::pin(BrotliDecoder::new(input)),
-            b"BLOG" => Box::pin(input),
+        let mut this = Classifier::default();
+
+        let reader: Pin<Box<dyn AsyncRead + Send>> = match &magic {
+            b"BLCB" => Box::pin(BrotliDecoder::new(&mut input)),
+            b"BLOG" => Box::pin(&mut input),
             _ => return Err(ClassifierError::UnrecognizedHeader(magic)),
         };
 
-        Self::run_impl(&mut reader).await
-    }
-
-    async fn run_impl<R: AsyncRead + Unpin>(parser: &mut R) -> Result<Self, ClassifierError> {
-        let mut this = Classifier::default();
-
-        let mut framed = FramedRead::new(parser, ReplayCodec::new());
+        let mut framed = FramedRead::new(reader, ReplayCodec::new());
 
         while let Some(frame) = framed.try_next().await? {
             match frame {

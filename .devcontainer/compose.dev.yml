@@ -10,7 +10,6 @@ services:
     environment:
       OID_REDIRECT: http://localhost:8080/oauth2/callback
       BUCKET_NAME: vbm-upload-dev
-      SESSION_KEY: /workspace/session.key
       VBM_DISABLE_AUTH: "true"
       DATABASE_URL: "postgres://vbm@database/vbm"
       RUST_LOG: "info,vbm_upload=debug,tower_http=trace"

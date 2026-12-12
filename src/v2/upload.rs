@@ -52,7 +52,7 @@ pub async fn put_upload(
     Ok((StatusCode::CREATED, "OK"))
 }
 
-async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
+pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
     state: &AppState,
     mut body: S,
 ) -> crate::error::Result<()> {
@@ -122,20 +122,20 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
         .set_parts(Some(parts))
         .build();
 
-    state
-        .s3
-        .complete_multipart_upload()
-        .bucket(&state.bucket_name)
-        .key(&key)
-        .multipart_upload(completed)
-        .upload_id(upload_id)
-        .send()
-        .await?;
-    debug!("finished {key} upload");
-
     if let Ok(task_res) = classify.into_future().await {
         match task_res {
             Ok(c) => {
+                state
+                    .s3
+                    .complete_multipart_upload()
+                    .bucket(&state.bucket_name)
+                    .key(&key)
+                    .multipart_upload(completed)
+                    .upload_id(upload_id)
+                    .send()
+                    .await?;
+                debug!("finished {key} upload");
+
                 let id = sqlx::query!(
                     r#"
                     INSERT INTO replay (path, player_class, player_level)
@@ -183,7 +183,19 @@ async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>> + Unpin>(
                 .await?;
             }
 
-            Err(e) => error!("{e}"),
+            Err(e) => {
+                warn!("{e}");
+                warn!("classifier failed, deleting possibly corrupt file");
+
+                state
+                    .s3
+                    .abort_multipart_upload()
+                    .bucket(&state.bucket_name)
+                    .key(&key)
+                    .upload_id(upload_id)
+                    .send()
+                    .await?;
+            }
         }
     }
 

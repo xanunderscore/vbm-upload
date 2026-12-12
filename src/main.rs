@@ -40,6 +40,7 @@ mod v2 {
     pub mod upload;
     pub mod zip;
 }
+mod tasks;
 
 #[derive(Debug, Clone)]
 struct AppState {
@@ -61,7 +62,10 @@ struct KnownUsers {
 async fn main() -> std::io::Result<()> {
     env_logger::init_from_env(Env::default().default_filter_or("info"));
 
-    let mut url = Url::parse("postgres://vbm@database/vbm").expect("Failed to parse database URL");
+    let url_txt =
+        std::env::var("VBM_DATABASE_URL").unwrap_or_else(|_| "postgres://vbm@database/vbm".into());
+
+    let mut url = Url::parse(&url_txt).expect("Failed to parse database URL");
 
     if let Ok(env) = std::env::var("POSTGRES_PASSWORD") {
         url.set_password(Some(env.as_str()))
@@ -70,7 +74,7 @@ async fn main() -> std::io::Result<()> {
 
     let url = PgConnectOptions::from_url(&url)
         .expect("parse failure!")
-        .log_statements(log::LevelFilter::Info);
+        .log_statements(log::LevelFilter::Debug);
 
     let db = PgPool::connect_with(url).await.expect("connect!");
 
@@ -97,6 +101,15 @@ async fn main() -> std::io::Result<()> {
         known_users,
         enforce_auth: std::env::var("VBM_DISABLE_AUTH").is_err(),
     };
+
+    if let Some(subcommand) = std::env::args().into_iter().nth(1) {
+        if subcommand == "migrate" {
+            tasks::v2_migrate(appstate).await.expect("migration failed");
+            return Ok(());
+        } else {
+            panic!("unrecognized subcommand {subcommand:?}");
+        }
+    }
 
     let session_layer = SessionManagerLayer::new(FileSessionStorage::new_in_folder(
         std::env::var("SESSION_DIR")

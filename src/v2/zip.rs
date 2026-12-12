@@ -73,7 +73,8 @@ pub async fn zip(
             app,
             matched.into_iter().map(|r| format!("blob/{}.log", r.path)),
         ),
-    ))
+    )
+    .content_type("application/zip"))
 }
 
 pub fn zip_objects<I: Iterator<Item = String> + Send + 'static>(

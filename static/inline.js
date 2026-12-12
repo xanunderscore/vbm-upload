@@ -25,21 +25,21 @@ const getFromXivapi = async (key, ids) => {
   switch(key) {
     case "cfc":
       /** @type {{schema: string, version: string, rows: {row_id: number, fields: {Name: string}}[]}} */
-      const r1 = await (await fetch(`https://v2.xivapi.com/api/sheet/ContentFinderCondition?rows=${Array.from(ids).join(",")}&fields=Name`)).json();
+      const r1 = await (await fetch(`https://v2.xivapi.com/api/sheet/ContentFinderCondition?rows=${Array.from(ids).join(",")}&fields=Name&limit=${ids.size}`)).json();
       r1.rows.forEach(r => {
         output[r.row_id] = r.fields.Name;
       });
       break;
     case "tt":
       /** @type {{schema: string, version: string, rows: {row_id: number, fields: {PlaceName: {fields: {Name: string}}}}[]}} */
-      const r2 = await (await fetch(`https://v2.xivapi.com/api/sheet/TerritoryType?rows=${Array.from(ids).join(",")}&fields=PlaceName`)).json();
+      const r2 = await (await fetch(`https://v2.xivapi.com/api/sheet/TerritoryType?rows=${Array.from(ids).join(",")}&fields=PlaceName&limit=${ids.size}`)).json();
       r2.rows.forEach(r => {
         output[r.row_id] = r.fields.PlaceName.fields.Name;
       })
       break;
     case "nameid":
       /** @type {{schema: string, version: string, rows: {row_id: number, fields: {Singular: string}}[]}} */
-      const r3 = await (await fetch(`https://v2.xivapi.com/api/sheet/BNpcName?rows=${Array.from(ids).join(",")}&fields=Singular`)).json();
+      const r3 = await (await fetch(`https://v2.xivapi.com/api/sheet/BNpcName?rows=${Array.from(ids).join(",")}&fields=Singular&limit=${ids.size}`)).json();
       r3.rows.forEach(r => {
         output[r.row_id] = r.fields.Singular;
       })

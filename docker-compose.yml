@@ -36,6 +36,8 @@ services:
     environment:
       POSTGRES_USER: vbm
       POSTGRES_DB: vbm
+    ports:
+      - 8989:5432
     volumes:
       - database:/var/lib/postgresql
 

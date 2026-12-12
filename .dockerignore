@@ -1,4 +1,7 @@
-target/
-session.key
-Dockerfile
+.devcontainer/
+.sessions/
 deploy/
+docker-compose.yml
+Dockerfile
+session.key
+target/

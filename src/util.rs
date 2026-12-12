@@ -89,6 +89,7 @@ impl Display for FilterCategory {
 
 pub struct Attachment {
     pub filename: String,
+    pub content_type: String,
     pub body: Body,
 }
 
@@ -100,8 +101,14 @@ impl Attachment {
     {
         Self {
             filename: name.into(),
+            content_type: "application/octet-stream".into(),
             body: Body::from_stream(body),
         }
+    }
+
+    pub fn content_type(mut self, i: impl Into<String>) -> Self {
+        self.content_type = i.into();
+        self
     }
 }
 
@@ -111,7 +118,7 @@ impl IntoResponse for Attachment {
 
         resp.headers_mut().insert(
             CONTENT_TYPE,
-            HeaderValue::from_str("application/zip").unwrap(),
+            HeaderValue::from_str(&self.content_type).unwrap(),
         );
         let x = dbg!(format!(
             "attachment; filename*=UTF-8''{}",

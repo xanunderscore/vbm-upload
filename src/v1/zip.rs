@@ -51,5 +51,6 @@ pub async fn zip(
                 .into_iter()
                 .filter_map(|c| c.key().map(|x| x.to_string())),
         ),
-    ))
+    )
+    .content_type("application/zip"))
 }

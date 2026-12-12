@@ -1,9 +1,4 @@
-use axum::{
-    body::Body,
-    extract::State,
-    http::{HeaderValue, header::CONTENT_DISPOSITION},
-    response::Response,
-};
+use axum::extract::State;
 use axum_extra::routing::TypedPath;
 use maud::{DOCTYPE, Markup, html};
 use serde::Deserialize;
@@ -12,7 +7,7 @@ use crate::{
     AppState,
     auth::LoggedInUser,
     stream::ByteStreamStream,
-    util::{FilterCategory, OptionExt as _, SdkGetExt as _},
+    util::{Attachment, FilterCategory, OptionExt as _, SdkGetExt as _},
     v2::zip::ZipV2,
 };
 
@@ -24,8 +19,8 @@ fn webpage_impl(root: &'static str, body: Markup) -> Markup {
                 meta charset="utf-8";
                 title { "vbm-upload" }
                 style type="text/css" { (include_str!("../../static/style.css")) }
-                script src="/static/amixan-browser.user.js" defer {}
-                script src="/static/listing-browser.js" defer {}
+                // script src="/static/amixan-browser.user.js" defer {}
+                // script src="/static/listing-browser.js" defer {}
                 script src="/static/inline.js" defer {}
             }
             body {
@@ -48,7 +43,6 @@ pub fn webpage(body: Markup) -> Markup {
 #[typed_path("/")]
 pub struct ListV2;
 
-#[axum::debug_handler]
 pub async fn list(
     _: ListV2,
     _: LoggedInUser,
@@ -76,21 +70,21 @@ pub async fn list(
     .await?;
 
     Ok(webpage(html! {
-        h4 { "Territories" }
-        ul {
-            @for tt in territories {
-                li {
-                    span data-field="tt" data-value=(tt.territory) { (tt.territory) } " - " (tt.count) " rows "
-                    a href=(ZipV2 { category: FilterCategory::Territory, id: tt.territory }) { "[download]" }
-                }
-            }
-        }
-        h4 { "CFCs" }
+        h4 { "CFC" }
         ul {
             @for cfc in cfcs {
                 li {
                     span data-field="cfc" data-value=(cfc.cfc) { (cfc.cfc) } " - " (cfc.count) " rows "
                     a href=(ZipV2 { category: FilterCategory::CFC, id: cfc.cfc }) { "[download]" }
+                }
+            }
+        }
+        h4 { "Territory" }
+        ul {
+            @for tt in territories {
+                li {
+                    span data-field="tt" data-value=(tt.territory) { (tt.territory) } " - " (tt.count) " rows "
+                    a href=(ZipV2 { category: FilterCategory::Territory, id: tt.territory }) { "[download]" }
                 }
             }
         }
@@ -107,23 +101,19 @@ pub async fn raw(
     GetRaw { key }: GetRaw,
     _: LoggedInUser,
     app: State<AppState>,
-) -> crate::error::Result<Response> {
-    let obj = app
-        .s3
-        .get_object()
-        .bucket(&app.bucket_name)
-        .key(format!("blob/{key}.log"))
-        .send()
-        .await
-        .optional()?
-        .or_404()?;
-
-    let mut resp = Response::new(Body::from_stream(ByteStreamStream::new(obj.body)));
-
-    resp.headers_mut().insert(
-        CONTENT_DISPOSITION,
-        HeaderValue::from_str(&format!("attachment; filename=\"{key}.log\""))?,
-    );
-
-    Ok(resp)
+) -> crate::error::Result<Attachment> {
+    Ok(Attachment::new(
+        format!("{key}.log"),
+        ByteStreamStream::new(
+            app.s3
+                .get_object()
+                .bucket(&app.bucket_name)
+                .key(format!("blob/{key}.log"))
+                .send()
+                .await
+                .optional()?
+                .or_404()?
+                .body,
+        ),
+    ))
 }
