@@ -6,6 +6,8 @@ use aws_sdk_s3::types::ObjectAttributes;
 use crate::AppState;
 use crate::stream::ByteStreamExt;
 
+const MAX_REPLAYS_KEPT: i64 = 50;
+
 pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
     let mut token: Option<String> = None;
     let running = Arc::new(AtomicBool::new(true));
@@ -45,6 +47,16 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
             .execute(&state.db)
             .await?;
         info!("updated {}", missing.id);
+    }
+
+    for over_capacity in sqlx::query!(
+        "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1",
+        MAX_REPLAYS_KEPT
+    )
+    .fetch_all(&state.db)
+    .await?
+    {
+        prune_cfc(over_capacity.cfc, &state, &running).await?;
     }
 
     Ok(())
@@ -98,4 +110,48 @@ async fn upload_page(
     }
 
     Ok(response.next_continuation_token)
+}
+
+async fn prune_cfc(cfc: i32, state: &AppState, running: &Arc<AtomicBool>) -> crate::error::Result<()> {
+    info!("pruning replays for CFC {cfc}");
+
+    let undesirables = sqlx::query!(
+        r#"
+        WITH delete_batch AS (
+            SELECT id FROM replay
+            INNER JOIN replay_cfc c ON c.replay_id = replay.id
+            WHERE c.cfc = $1
+            ORDER BY c.score DESC, filesize DESC
+            OFFSET $2
+        )
+        DELETE FROM replay USING delete_batch as del WHERE replay.id = del.id
+        RETURNING replay.id, replay.path"#,
+        cfc,
+        MAX_REPLAYS_KEPT
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let n = undesirables.len();
+
+    for (i, replay) in undesirables.into_iter().enumerate() {
+        let full_path = format!("blob/{}.log", replay.path);
+
+        info!("deleting {full_path} ({i}/{n} {cfc})");
+
+        state
+            .s3
+            .delete_object()
+            .bucket(&state.bucket_name)
+            .key(full_path)
+            .send()
+            .await?;
+
+        if !running.load(Ordering::SeqCst) {
+            info!("goodbye");
+            return Ok(());
+        }
+    }
+
+    Ok(())
 }

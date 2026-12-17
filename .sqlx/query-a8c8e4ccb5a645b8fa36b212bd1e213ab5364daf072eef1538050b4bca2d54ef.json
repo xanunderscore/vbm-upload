@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cfc",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "replay_cfc",
+            "name": "cfc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a8c8e4ccb5a645b8fa36b212bd1e213ab5364daf072eef1538050b4bca2d54ef"
+}

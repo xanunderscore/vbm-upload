@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO counters (category, id, count)\n            (SELECT $1, UNNEST, 1 FROM UNNEST($2::int[]))\n            ON CONFLICT (category, id) DO UPDATE SET count = counters.count + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bpchar",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2bc63cf50e5ff301a5052a594ec3e71fd823e37c1bed9947a26bb7477064a5d2"
+}

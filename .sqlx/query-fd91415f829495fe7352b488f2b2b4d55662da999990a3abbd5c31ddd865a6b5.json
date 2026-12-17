@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH delete_batch AS (\n            SELECT id FROM replay\n            INNER JOIN replay_cfc c ON c.replay_id = replay.id\n            WHERE c.cfc = $1\n            ORDER BY c.score DESC, filesize DESC\n            OFFSET $2\n        )\n        DELETE FROM replay USING delete_batch as del WHERE replay.id = del.id\n        RETURNING replay.id, replay.path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fd91415f829495fe7352b488f2b2b4d55662da999990a3abbd5c31ddd865a6b5"
+}

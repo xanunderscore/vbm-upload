@@ -57,6 +57,17 @@
             "name": "filesize"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "truncated",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "replay",
+            "name": "truncated"
+          }
+        }
       }
     ],
     "parameters": {
@@ -73,6 +84,7 @@
       false,
       true,
       true,
+      false,
       false
     ]
   },
