@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use axum::extract::{Request, State};
@@ -15,6 +17,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::error::Result;
 use crate::replay::Classifier;
+use crate::replay::classifier::ErrorChannel;
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
@@ -66,7 +69,9 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
 
     let (read, mut write) = tokio::io::simplex(BUF_MAX);
 
-    let classify = tokio::spawn(Classifier::run(read));
+    let cerror = ErrorChannel::default();
+
+    let classify = tokio::spawn(Classifier::run(read, Arc::clone(&cerror)));
 
     let upload_res = state
         .s3
@@ -103,11 +108,34 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
         Ok(())
     };
 
+    macro_rules! check_abort {
+        () => {
+            if let Some(err) = cerror.lock().await.take() {
+                warn!("classifier rejected file, aborting upload");
+
+                write.shutdown().await?;
+
+                state
+                    .s3
+                    .abort_multipart_upload()
+                    .bucket(&state.bucket_name)
+                    .key(&key)
+                    .upload_id(&upload_id)
+                    .send()
+                    .await?;
+
+                return Err(err.into());
+            }
+        };
+    }
+
     let mut buffer = BytesMut::new();
 
     while let Some(data) = body.try_next().await? {
         write.write_all(&data).await?;
         buffer.extend(data);
+
+        check_abort!();
 
         if buffer.len() >= BUF_MAX {
             debug!("uploading part {i} size {}", buffer.len());
@@ -121,15 +149,15 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
         upload_part(&mut buffer, i).await?;
     }
 
-    write.shutdown().await?;
-
     let completed = CompletedMultipartUpload::builder()
         .set_parts(Some(parts))
         .build();
 
-    if let Ok(task_res) = classify.into_future().await {
-        match task_res {
-            Ok(c) => {
+    write.shutdown().await?;
+
+    if let Ok(result) = classify.into_future().await {
+        match result {
+            Some(c) => {
                 state
                     .s3
                     .complete_multipart_upload()
@@ -186,19 +214,8 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
                 .execute(&state.db)
                 .await?;
             }
-
-            Err(e) => {
-                warn!("{e}");
-                warn!("classifier failed, deleting possibly corrupt file");
-
-                state
-                    .s3
-                    .abort_multipart_upload()
-                    .bucket(&state.bucket_name)
-                    .key(&key)
-                    .upload_id(upload_id)
-                    .send()
-                    .await?;
+            None => {
+                check_abort!();
             }
         }
     }

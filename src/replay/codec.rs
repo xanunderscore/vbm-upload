@@ -74,13 +74,15 @@ impl Decoder for ReplayCodec {
             if src.len() > 4 {
                 src.advance(src.len() - 4);
             }
+            src.reserve(1);
             Ok(None)
         }
     }
 
-    // can't tell eof apart since we're not really parsing the input per se
     fn decode_eof(&mut self, buf: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        self.decode(buf)
+        let result = self.decode(buf);
+        buf.clear();
+        result
     }
 }
 

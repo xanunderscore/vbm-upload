@@ -56,6 +56,7 @@ struct AppState {
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     tracing_subscriber::fmt::init();
+    stable_eyre::install().unwrap();
 
     let enforce_auth = !matches!(std::env::var("VBM_DISABLE_AUTH").as_deref(), Ok("true"));
     let known_users = if enforce_auth {

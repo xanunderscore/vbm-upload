@@ -34,10 +34,11 @@ sqlx = { version = "0.9.1", features = [
     "macros",
     "migrate"
 ], default-features = false }
+stable-eyre = "0.2.2"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "rt-multi-thread", "sync"] }
 tokio-stream = "0.1.19"
-tokio-util = { version = "0.7.20", features = ["compat", "io"] }
+tokio-util = { version = "0.7.20", features = ["compat", "io", "tracing"] }
 tower-http = { version = "0.7.1", features = ["fs", "normalize-path", "trace"] }
 tower-layer = "0.3.3"
 tower-sessions = "0.15.0"

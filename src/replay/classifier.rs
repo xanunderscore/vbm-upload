@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
+use std::sync::Arc;
 
 use async_compression::tokio::bufread::BrotliDecoder;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tokio::sync::Mutex;
 use tokio_stream::StreamExt;
 use tokio_util::bytes::TryGetError;
 use tokio_util::codec::FramedRead;
@@ -40,17 +42,24 @@ pub struct Classifier {
     pub zones: HashSet<u16>,
     pub cfcs: HashSet<u16>,
     pub enemies: HashSet<(u32, u32)>,
+
+    pub eof: bool,
 }
 
+pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
+
 impl Classifier {
-    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R) -> Result<Self, ClassifierError> {
-        let data = Self::run_impl(&mut input).await;
-
-        // buffer needs to be fully consumed or the write end can't shutdown
-        let mut buf = vec![0u8; 64 * 1024];
-        while input.read(&mut buf).await? > 0 {}
-
-        data
+    pub async fn run<R: AsyncRead + Send + Unpin>(
+        mut input: R,
+        killswitch: ErrorChannel,
+    ) -> Option<Self> {
+        match Self::run_impl(&mut input).await {
+            Err(e) => {
+                killswitch.lock().await.replace(e);
+                None
+            }
+            Ok(d) => Some(d),
+        }
     }
 
     async fn run_impl<R: AsyncRead + Send + Unpin>(input: &mut R) -> Result<Self, ClassifierError> {
@@ -74,7 +83,14 @@ impl Classifier {
 
         let mut framed = FramedRead::new(reader, ReplayCodec::new());
 
-        while let Some(frame) = framed.try_next().await? {
+        while let Some(frame) = match framed.try_next().await {
+            Ok(b) => b,
+            Err(ClassifierError::Io(i)) if i.kind() == std::io::ErrorKind::UnexpectedEof => {
+                this.eof = true;
+                None
+            }
+            Err(e) => return Err(e),
+        } {
             match frame {
                 ReplayFrame::Zone { territory, cfc } => {
                     this.zones.insert(territory);
@@ -115,10 +131,9 @@ async fn test_classifier() -> Result<(), Box<dyn std::error::Error>> {
 
     let contents = tokio::fs::File::open("tests/DunScaith_BLM100_2026_12_03_21_21_31.log").await?;
 
-    let klass = Classifier::run(contents).await.map_err(|e| {
-        error!("{e}");
-        e
-    })?;
+    let klass = Classifier::run(contents, Default::default())
+        .await
+        .expect("classifier error");
 
     info!("{klass:?}");
 

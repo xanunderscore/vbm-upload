@@ -9,6 +9,8 @@ use oauth2::{RequestTokenError, reqwest};
 use std::error::Error as StdError;
 use thiserror::Error;
 
+use crate::replay::classifier::ClassifierError;
+
 pub type Result<T, E = VbmError> = std::result::Result<T, E>;
 
 #[derive(Debug, Error)]
@@ -26,6 +28,8 @@ pub enum VbmError {
     BadRequest(String),
     #[error("{0}: {1}")]
     Plain(StatusCode, &'static str),
+    #[error("{0}")]
+    Classifier(#[from] ClassifierError),
 }
 
 impl From<(StatusCode, &'static str)> for VbmError {
@@ -79,6 +83,14 @@ impl IntoResponse for VbmError {
             VbmError::Forbidden => (StatusCode::FORBIDDEN, "Access denied").into_response(),
             VbmError::Unauthorized => Redirect::temporary("/login").into_response(),
             VbmError::Plain(a, b) => (a, b).into_response(),
+            VbmError::Classifier(c) => {
+                error!("{c:?}");
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "The request body was malformed.",
+                )
+                    .into_response()
+            }
         }
     }
 }
