@@ -87,11 +87,7 @@ impl Decoder for ReplayCodec {
 }
 
 impl ReplayCodec {
-    fn decode_lookahead<B: Buf>(
-        &mut self,
-        src: &mut B,
-        pattern: u32,
-    ) -> Result<ReplayFrame, ClassifierError> {
+    fn decode_lookahead<B: Buf>(&mut self, src: &mut B, pattern: u32) -> Result<ReplayFrame, ClassifierError> {
         match pattern {
             0 => {
                 self.version = src.try_get_i32_le()?;
@@ -124,11 +120,7 @@ impl ReplayCodec {
                     0
                 };
                 if oid == 0 {
-                    return Ok(ReplayFrame::PlayerCreate {
-                        instance,
-                        class,
-                        level,
-                    });
+                    return Ok(ReplayFrame::PlayerCreate { instance, class, level });
                 }
                 // posrot
                 src.try_get_f32_le()?;
@@ -156,11 +148,7 @@ impl ReplayCodec {
 
             2 => Ok(ReplayFrame::Zone {
                 territory: src.try_get_u16_le()?,
-                cfc: if self.version >= 13 {
-                    src.try_get_u16_le()?
-                } else {
-                    0
-                },
+                cfc: if self.version >= 13 { src.try_get_u16_le()? } else { 0 },
             }),
 
             3 => {

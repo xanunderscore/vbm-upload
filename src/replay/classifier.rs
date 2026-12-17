@@ -11,6 +11,7 @@ use tokio_util::bytes::TryGetError;
 use tokio_util::codec::FramedRead;
 
 use crate::replay::codec::{ReplayCodec, ReplayFrame};
+use crate::util::ErrExt;
 
 #[derive(Error, Debug)]
 pub enum ClassifierError {
@@ -48,11 +49,10 @@ pub struct Classifier {
 
 pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
 
+const GENERIC_HELPER: u32 = 0x233C;
+
 impl Classifier {
-    pub async fn run<R: AsyncRead + Send + Unpin>(
-        mut input: R,
-        killswitch: ErrorChannel,
-    ) -> Option<Self> {
+    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R, killswitch: ErrorChannel) -> Option<Self> {
         match Self::run_impl(&mut input).await {
             Err(e) => {
                 killswitch.lock().await.replace(e);
@@ -76,21 +76,29 @@ impl Classifier {
             _ => return Err(ClassifierError::UnrecognizedHeader(magic)),
         };
 
-        // the first player actor in a log is often someone else in the party, so remember them all
-        // and pick the one the party list puts in slot 0
+        // the first player actor in a log is often someone else in the party, so remember them all and pick the one the
+        // party list puts in slot 0
         let mut players: HashMap<u64, Player> = HashMap::new();
         let mut recorder: Option<u64> = None;
 
         let mut framed = FramedRead::new(reader, ReplayCodec::new());
 
-        while let Some(frame) = match framed.try_next().await {
-            Ok(b) => b,
-            Err(ClassifierError::Io(i)) if i.kind() == std::io::ErrorKind::UnexpectedEof => {
+        // unexpected EOF thrown by FramedRead, not by ReplayCodec, indicates that the replay was truncated in the
+        // middle of an op we actually care about (which is pretty rare since we don't care about many of them)
+        //
+        // the replay should be penalized just in case, since it may be useless depending on where the eof is
+        let mut catch_eof = |e: &ClassifierError| {
+            if let ClassifierError::Io(i) = e
+                && i.kind() == std::io::ErrorKind::UnexpectedEof
+            {
                 this.eof = true;
+                Some(None)
+            } else {
                 None
             }
-            Err(e) => return Err(e),
-        } {
+        };
+
+        while let Some(frame) = framed.try_next().await.catch(&mut catch_eof)? {
             match frame {
                 ReplayFrame::Zone { territory, cfc } => {
                     this.zones.insert(territory);
@@ -99,15 +107,11 @@ impl Classifier {
                     }
                 }
                 ReplayFrame::ActorCreate { oid, enemy, nameid } => {
-                    if enemy && oid != 0x233C {
+                    if enemy && oid != GENERIC_HELPER {
                         this.enemies.insert((oid, nameid));
                     }
                 }
-                ReplayFrame::PlayerCreate {
-                    instance,
-                    class,
-                    level,
-                } => {
+                ReplayFrame::PlayerCreate { instance, class, level } => {
                     players.entry(instance).or_insert(Player { class, level });
                 }
                 ReplayFrame::PartySlot { slot, instance } => {

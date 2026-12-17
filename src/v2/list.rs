@@ -49,11 +49,7 @@ pub fn webpage(body: Markup) -> Markup {
 #[typed_path("/")]
 pub struct ListV2;
 
-pub async fn list(
-    _: ListV2,
-    _: LoggedInUser,
-    State(app): State<AppState>,
-) -> crate::error::Result<Markup> {
+pub async fn list(_: ListV2, _: LoggedInUser, State(app): State<AppState>) -> crate::error::Result<Markup> {
     let territories = sqlx::query!(
         r#"
         SELECT territory, count(*) as "count!"
@@ -106,11 +102,7 @@ pub struct GetRaw {
     key: String,
 }
 
-pub async fn raw(
-    GetRaw { key }: GetRaw,
-    _: LoggedInUser,
-    app: State<AppState>,
-) -> crate::error::Result<Attachment> {
+pub async fn raw(GetRaw { key }: GetRaw, _: LoggedInUser, app: State<AppState>) -> crate::error::Result<Attachment> {
     Ok(Attachment::new(
         format!("{key}.log"),
         app.s3

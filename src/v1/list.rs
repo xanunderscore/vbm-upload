@@ -104,11 +104,7 @@ impl<'a> From<&'a str> for RawV1 {
     }
 }
 
-pub async fn raw(
-    RawV1 { path }: RawV1,
-    _: LoggedInUser,
-    State(app): State<AppState>,
-) -> Result<Response> {
+pub async fn raw(RawV1 { path }: RawV1, _: LoggedInUser, State(app): State<AppState>) -> Result<Response> {
     if path.is_empty() {
         return Err(crate::error::VbmError::NotFound("path".into()));
     }

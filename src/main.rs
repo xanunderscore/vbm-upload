@@ -75,8 +75,7 @@ async fn main() -> std::io::Result<()> {
     let mut url = Url::parse("postgres://vbm@database/vbm").expect("Failed to parse database URL");
 
     if let Ok(env) = std::env::var("POSTGRES_PASSWORD") {
-        url.set_password(Some(env.as_str()))
-            .expect("Failed to set password");
+        url.set_password(Some(env.as_str())).expect("Failed to set password");
     }
 
     let url = PgConnectOptions::from_url(&url)
@@ -156,9 +155,7 @@ async fn main() -> std::io::Result<()> {
 
     axum::serve(
         listener,
-        ServiceExt::<Request>::into_make_service(
-            NormalizePathLayer::trim_trailing_slash().layer(app),
-        ),
+        ServiceExt::<Request>::into_make_service(NormalizePathLayer::trim_trailing_slash().layer(app)),
     )
     .await
 }

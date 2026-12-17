@@ -80,10 +80,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
         .key(&key)
         .send()
         .await?;
-    let upload_id: String = upload_res
-        .upload_id()
-        .expect("upload_id is missing")
-        .to_string();
+    let upload_id: String = upload_res.upload_id().expect("upload_id is missing").to_string();
 
     let mut size_total = 0i32;
 
@@ -149,9 +146,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
         upload_part(&mut buffer, i).await?;
     }
 
-    let completed = CompletedMultipartUpload::builder()
-        .set_parts(Some(parts))
-        .build();
+    let completed = CompletedMultipartUpload::builder().set_parts(Some(parts)).build();
 
     write.shutdown().await?;
 
@@ -198,11 +193,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
                 .execute(&state.db)
                 .await?;
 
-                let (o, n): (Vec<i32>, Vec<i32>) = c
-                    .enemies
-                    .into_iter()
-                    .map(|e| (e.0 as i32, e.1 as i32))
-                    .unzip();
+                let (o, n): (Vec<i32>, Vec<i32>) = c.enemies.into_iter().map(|e| (e.0 as i32, e.1 as i32)).unzip();
 
                 sqlx::query!(
                     r#"INSERT INTO replay_actor (replay_id, oid, nameid)

@@ -36,21 +36,14 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
             .send()
             .await?;
 
-        let Ok(bytes) = i32::try_from(
-            size.object_size
-                .expect("size was missing from GetObject response"),
-        ) else {
+        let Ok(bytes) = i32::try_from(size.object_size.expect("size was missing from GetObject response")) else {
             info!("object size doesn't fit in an i32, gee whilikers");
             continue;
         };
 
-        sqlx::query!(
-            "UPDATE replay SET filesize = $1 WHERE id = $2",
-            bytes,
-            missing.id
-        )
-        .execute(&state.db)
-        .await?;
+        sqlx::query!("UPDATE replay SET filesize = $1 WHERE id = $2", bytes, missing.id)
+            .execute(&state.db)
+            .await?;
         info!("updated {}", missing.id);
     }
 
@@ -91,10 +84,7 @@ async fn upload_page(
             .send()
             .await?;
 
-        info!(
-            "transferring {key} ({} bytes)",
-            contents.content_length.unwrap_or(0)
-        );
+        info!("transferring {key} ({} bytes)", contents.content_length.unwrap_or(0));
 
         crate::v2::upload::upload_single(&state, contents.body.into_stream()).await?;
 

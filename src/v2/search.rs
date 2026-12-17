@@ -18,8 +18,7 @@ pub struct Replay {
     pub id: i32,
     /// the replay's uuid, as stored in replay.path; the log is at /raw/{uuid}
     pub uuid: String,
-    /// recorder's job abbreviation (WAR, BLM...) and level, when the classifier
-    /// found them
+    /// recorder's job abbreviation (WAR, BLM...) and level, when the classifier found them
     pub job: Option<&'static str>,
     pub level: Option<i16>,
     pub territories: Vec<i32>,
@@ -120,8 +119,8 @@ pub struct Count {
     pub count: i64,
 }
 
-/// Everything the search box can match on, with how many replays have each value. Names are not
-/// stored, the page looks them up itself.
+/// Everything the search box can match on, with how many replays have each value. Names are not stored, the page looks
+/// them up itself.
 #[derive(Debug, Serialize)]
 pub struct Facets {
     pub total: i64,
@@ -134,11 +133,7 @@ pub struct Facets {
 #[typed_path("/api/facets")]
 pub struct ApiFacets;
 
-pub async fn facets(
-    _: ApiFacets,
-    _: LoggedInUser,
-    State(app): State<AppState>,
-) -> Result<Json<Facets>> {
+pub async fn facets(_: ApiFacets, _: LoggedInUser, State(app): State<AppState>) -> Result<Json<Facets>> {
     let total = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM replay"#)
         .fetch_one(&app.db)
         .await?;

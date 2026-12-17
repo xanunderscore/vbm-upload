@@ -85,11 +85,7 @@ impl IntoResponse for VbmError {
             VbmError::Plain(a, b) => (a, b).into_response(),
             VbmError::Classifier(c) => {
                 error!("{c:?}");
-                (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "The request body was malformed.",
-                )
-                    .into_response()
+                (StatusCode::UNPROCESSABLE_ENTITY, "The request body was malformed.").into_response()
             }
         }
     }

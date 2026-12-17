@@ -104,10 +104,7 @@ pub async fn zip_entries<W: AsyncWrite + Unpin, I: Iterator<Item = (String, Stri
         {
             debug!("zipping file {o}");
             let mut entry = zw
-                .write_entry_stream(ZipEntryBuilder::new(
-                    filename.into(),
-                    async_zip::Compression::Stored,
-                ))
+                .write_entry_stream(ZipEntryBuilder::new(filename.into(), async_zip::Compression::Stored))
                 .await?
                 .compat_write();
             let bytes = tokio::io::copy(&mut data.body.into_async_read(), &mut entry).await?;

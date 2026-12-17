@@ -3,8 +3,8 @@ use axum::response::Redirect;
 use axum_extra::routing::TypedPath;
 use oauth2::basic::BasicClient;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl,
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl,
 };
 use serde::{Deserialize, Serialize};
 use tower_sessions::Session;
@@ -56,10 +56,7 @@ pub async fn login(_: Login, State(app): State<AppState>) -> Redirect {
         .url();
 
     {
-        app.auth
-            .lock()
-            .await
-            .insert(csrf_token.into_secret(), pkce_verifier);
+        app.auth.lock().await.insert(csrf_token.into_secret(), pkce_verifier);
     }
 
     Redirect::temporary(&auth_url.to_string())
@@ -119,8 +116,7 @@ pub async fn callback(
     Ok(Redirect::to("/"))
 }
 
-fn get_client()
--> BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet> {
+fn get_client() -> BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet> {
     BasicClient::new(ClientId::new(
         std::env::var("OID_CLIENT_ID").expect("OID_CLIENT_ID not set"),
     ))
@@ -129,7 +125,5 @@ fn get_client()
     ))
     .set_auth_uri(AuthUrl::new("https://discord.com/oauth2/authorize".into()).unwrap())
     .set_token_uri(TokenUrl::new("https://discord.com/api/oauth2/token".into()).unwrap())
-    .set_redirect_uri(
-        RedirectUrl::new(std::env::var("OID_REDIRECT").expect("OID_REDIRECT not set")).unwrap(),
-    )
+    .set_redirect_uri(RedirectUrl::new(std::env::var("OID_REDIRECT").expect("OID_REDIRECT not set")).unwrap())
 }

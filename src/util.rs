@@ -37,10 +37,7 @@ pub impl<A> Option<A> {
         self.or_404_with("Not found")
     }
 
-    fn or_404_with<E: std::fmt::Debug + Display + 'static>(
-        self,
-        message: E,
-    ) -> crate::error::Result<A> {
+    fn or_404_with<E: std::fmt::Debug + Display + 'static>(self, message: E) -> crate::error::Result<A> {
         self.ok_or_else(|| crate::error::VbmError::NotFound(message.to_string()))
     }
 }
@@ -55,6 +52,22 @@ pub impl<T> Result<T, SdkError<GetObjectError, HttpResponse>> {
                 Ok(None)
             }
             Err(e) => Err(e),
+        }
+    }
+}
+
+#[ext(name = ErrExt)]
+pub impl<T, E> Result<T, E> {
+    fn catch<R: FnOnce(&E) -> Option<T>>(self, res: R) -> Self {
+        match self {
+            Ok(o) => Ok(o),
+            Err(e) => {
+                if let Some(caught) = res(&e) {
+                    Ok(caught)
+                } else {
+                    Err(e)
+                }
+            }
         }
     }
 }
@@ -88,21 +101,17 @@ impl Display for FilterCategory {
 
 /// ClassJob row ids, as stored in replay.player_class
 const JOBS: [&str; 44] = [
-    "ADV", "GLA", "PGL", "MRD", "LNC", "ARC", "CNJ", "THM", "CRP", "BSM", "ARM", "GSM", "LTW",
-    "WVR", "ALC", "CUL", "MIN", "BTN", "FSH", "PLD", "MNK", "WAR", "DRG", "BRD", "WHM", "BLM",
-    "ACN", "SMN", "SCH", "ROG", "NIN", "MCH", "DRK", "AST", "SAM", "RDM", "BLU", "GNB", "DNC",
-    "RPR", "SGE", "VPR", "PCT", "BST",
+    "ADV", "GLA", "PGL", "MRD", "LNC", "ARC", "CNJ", "THM", "CRP", "BSM", "ARM", "GSM", "LTW", "WVR", "ALC", "CUL",
+    "MIN", "BTN", "FSH", "PLD", "MNK", "WAR", "DRG", "BRD", "WHM", "BLM", "ACN", "SMN", "SCH", "ROG", "NIN", "MCH",
+    "DRK", "AST", "SAM", "RDM", "BLU", "GNB", "DNC", "RPR", "SGE", "VPR", "PCT", "BST",
 ];
 
 pub fn job_name(class: i16) -> Option<&'static str> {
-    usize::try_from(class)
-        .ok()
-        .and_then(|c| JOBS.get(c))
-        .copied()
+    usize::try_from(class).ok().and_then(|c| JOBS.get(c)).copied()
 }
 
-/// File name for a v2 replay outside the bucket (zip entries, downloads): WAR100_<uuid>.log when
-/// the classifier found the recorder's job, else <uuid>.log. Never the blob/ prefix.
+/// File name for a v2 replay outside the bucket (zip entries, downloads): WAR100_<uuid>.log when the classifier found
+/// the recorder's job, else <uuid>.log. Never the blob/ prefix.
 pub fn replay_file_name(uuid: &str, class: Option<i16>, level: Option<i16>) -> String {
     match (class.and_then(job_name), level) {
         (Some(j), Some(l)) => format!("{j}{l}_{uuid}.log"),
@@ -139,16 +148,11 @@ impl IntoResponse for Attachment {
     fn into_response(self) -> axum::response::Response {
         let mut resp = Response::new(self.body);
 
-        resp.headers_mut().insert(
-            CONTENT_TYPE,
-            HeaderValue::from_str(&self.content_type).unwrap(),
-        );
+        resp.headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_str(&self.content_type).unwrap());
         let x = format!(
             "attachment; filename*=UTF-8''{}",
-            axum_extra::__private::utf8_percent_encode(
-                &self.filename,
-                axum_extra::__private::PATH_SEGMENT
-            )
+            axum_extra::__private::utf8_percent_encode(&self.filename, axum_extra::__private::PATH_SEGMENT)
         );
         resp.headers_mut()
             .insert(CONTENT_DISPOSITION, HeaderValue::from_str(&x).unwrap());

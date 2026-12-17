@@ -22,11 +22,7 @@ impl<'a> From<&'a str> for ZipV1 {
     }
 }
 
-pub async fn zip(
-    ZipV1 { path }: ZipV1,
-    _: LoggedInUser,
-    State(app): State<AppState>,
-) -> Result<Attachment> {
+pub async fn zip(ZipV1 { path }: ZipV1, _: LoggedInUser, State(app): State<AppState>) -> Result<Attachment> {
     let path = path.try_strip_suffix("/");
     if path.is_empty() {
         return Err(crate::error::VbmError::NotFound("key".into()));
