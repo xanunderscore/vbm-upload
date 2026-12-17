@@ -4,7 +4,7 @@ use aho_corasick::AhoCorasick;
 use bytes::{Buf, BytesMut};
 use tokio_util::codec::Decoder;
 
-use crate::replay::classifier::ClassifierError;
+use crate::replay::classifier::{ClassifierError, ContentFlags};
 
 pub struct ReplayCodec {
     version: i32,
@@ -15,7 +15,7 @@ impl ReplayCodec {
     pub fn new() -> Self {
         Self {
             version: 0,
-            searcher: AhoCorasick::new(&[b"VER ", b"ACT+", b"ZONE", b"PAR "]).unwrap(),
+            searcher: AhoCorasick::new(&[b"VER ", b"ACT+", b"ZONE", b"PAR ", b"CFLG"]).unwrap(),
         }
     }
 }
@@ -26,6 +26,9 @@ pub enum ReplayFrame {
     Zone {
         territory: u16,
         cfc: u16,
+    },
+    ContentFlags {
+        flags: Result<ContentFlags, u32>,
     },
     ActorCreate {
         oid: u32,
@@ -156,6 +159,13 @@ impl ReplayCodec {
                 src.try_get_u64_le()?; // content id
                 let instance = src.try_get_u64_le()?;
                 Ok(ReplayFrame::PartySlot { slot, instance })
+            }
+
+            4 => {
+                let raw = src.try_get_u32_le()?;
+                Ok(ReplayFrame::ContentFlags {
+                    flags: ContentFlags::from_bits(raw).ok_or(raw),
+                })
             }
 
             x => unreachable!("{x:?}"),

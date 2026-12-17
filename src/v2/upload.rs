@@ -11,13 +11,13 @@ use futures_core::Stream;
 use futures_util::TryStreamExt as _;
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
-use tracing::instrument;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::Result;
 use crate::replay::Classifier;
 use crate::replay::classifier::ErrorChannel;
+use crate::util::FilterCategory;
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
@@ -150,66 +150,111 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
 
     write.shutdown().await?;
 
-    if let Ok(result) = classify.into_future().await {
-        match result {
-            Some(c) => {
-                state
-                    .s3
-                    .complete_multipart_upload()
-                    .bucket(&state.bucket_name)
-                    .key(&key)
-                    .multipart_upload(completed)
-                    .upload_id(upload_id)
-                    .send()
-                    .await?;
+    let Ok(result) = classify.into_future().await else {
+        return Ok(());
+    };
 
-                let id = sqlx::query!(
-                    r#"INSERT INTO replay (path, player_class, player_level, filesize)
+    let Some(c) = result else {
+        check_abort!();
+        return Ok(());
+    };
+
+    state
+        .s3
+        .complete_multipart_upload()
+        .bucket(&state.bucket_name)
+        .key(&key)
+        .multipart_upload(completed)
+        .upload_id(upload_id)
+        .send()
+        .await?;
+
+    let id = sqlx::query!(
+        r#"INSERT INTO replay (path, player_class, player_level, filesize)
                         VALUES ($1, $2, $3, $4) RETURNING (id)"#,
-                    &uuid,
-                    c.player.map(|p| p.class as i16),
-                    c.player.map(|p| p.level as i16),
-                    size_total
-                )
-                .fetch_one(&state.db)
-                .await?
-                .id;
+        &uuid,
+        c.player.map(|p| p.class as i16),
+        c.player.map(|p| p.level as i16),
+        size_total
+    )
+    .fetch_one(&state.db)
+    .await?
+    .id;
 
-                sqlx::query!(
-                    r#"INSERT INTO replay_territory (replay_id, territory)
+    let zones: Vec<i32> = c.zones.into_iter().map(|z| z as i32).collect::<Vec<_>>();
+
+    sqlx::query!(
+        r#"INSERT INTO replay_territory (replay_id, territory)
                         (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
-                    id,
-                    &c.zones.iter().map(|z| *z as i32).collect::<Vec<_>>()
-                )
-                .execute(&state.db)
-                .await?;
+        id,
+        &zones
+    )
+    .execute(&state.db)
+    .await?;
 
-                sqlx::query!(
-                    r#"INSERT INTO replay_cfc (replay_id, cfc)
-                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
-                    id,
-                    &c.cfcs.iter().map(|z| *z as i32).collect::<Vec<_>>()
-                )
-                .execute(&state.db)
-                .await?;
+    let (cfcids, scores): (Vec<i32>, Vec<i16>) = c
+        .cfcs
+        .into_iter()
+        .map(|z| (z.0 as i32, Classifier::score(z.1, c.eof)))
+        .unzip();
 
-                let (o, n): (Vec<i32>, Vec<i32>) = c.enemies.into_iter().map(|e| (e.0 as i32, e.1 as i32)).unzip();
+    sqlx::query!(
+        r#"INSERT INTO replay_cfc (replay_id, cfc, score)
+                        (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[]))"#,
+        id,
+        &cfcids,
+        &scores
+    )
+    .execute(&state.db)
+    .await?;
 
-                sqlx::query!(
-                    r#"INSERT INTO replay_actor (replay_id, oid, nameid)
+    let (oids, mut nameids): (Vec<i32>, Vec<i32>) = c.enemies.into_iter().map(|e| (e.0 as i32, e.1 as i32)).unzip();
+
+    sqlx::query!(
+        r#"INSERT INTO replay_actor (replay_id, oid, nameid)
                         (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))"#,
-                    id,
-                    &o,
-                    &n,
-                )
-                .execute(&state.db)
-                .await?;
-            }
-            None => {
-                check_abort!();
-            }
-        }
-    }
+        id,
+        &oids,
+        &nameids,
+    )
+    .execute(&state.db)
+    .await?;
+
+    // now update total count statistics
+    sqlx::query!(
+        r#"INSERT INTO counters (category, id, count)
+            (SELECT $1, UNNEST, 1 FROM UNNEST($2::int[]))
+            ON CONFLICT (category, id) DO UPDATE SET count = counters.count + 1"#,
+        FilterCategory::Territory.to_string(),
+        &zones
+    )
+    .execute(&state.db)
+    .await?;
+
+    sqlx::query!(
+        r#"INSERT INTO counters (category, id, count)
+            (SELECT $1, UNNEST, 1 FROM UNNEST($2::int[]))
+            ON CONFLICT (category, id) DO UPDATE SET count = counters.count + 1"#,
+        FilterCategory::CFC.to_string(),
+        &cfcids
+    )
+    .execute(&state.db)
+    .await?;
+
+    // remove duplicate NameIDs (can happen when, for example, non-0x233C helpers in older content get renamed as multiple bosses)
+    // (postgres won't perform ON CONFLICT for the same row multiple times in a query)
+    nameids.sort();
+    nameids.dedup();
+
+    sqlx::query!(
+        r#"INSERT INTO counters (category, id, count)
+            (SELECT $1, UNNEST, 1 FROM UNNEST($2::int[]))
+            ON CONFLICT (category, id) DO UPDATE SET count = counters.count + 1"#,
+        FilterCategory::NameID.to_string(),
+        &nameids
+    )
+    .execute(&state.db)
+    .await?;
 
     Ok(())
 }

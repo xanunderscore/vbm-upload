@@ -12,6 +12,7 @@ aws-sdk-s3 = "1.84.0"
 aws-smithy-types = "1.9.5"
 axum = { version = "0.8.9", features = ["macros"] }
 axum-extra = { version = "0.12.6", features = ["error-response", "multipart", "typed-routing"] }
+bitflags = "2.13.2"
 bytes = "1.12.2"
 ctrlc = "3.5.4"
 extend = "1.2.0"

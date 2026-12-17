@@ -31,6 +31,18 @@ impl From<TryGetError> for ClassifierError {
     }
 }
 
+bitflags::bitflags! {
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct ContentFlags: u32 {
+        const Unrestricted = 0b00000001;
+        const MinLevel     = 0b00000010;
+        const SilenceEcho  = 0b00000100;
+        const ExplorerMode = 0b00001000;
+        const LevelSync    = 0b00010000;
+        const Limited      = 0b00100000; // not really sure what this is and we don't need it, included for completeness
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Player {
     pub class: u8,
@@ -41,10 +53,12 @@ pub struct Player {
 pub struct Classifier {
     pub player: Option<Player>,
     pub zones: HashSet<u16>,
-    pub cfcs: HashSet<u16>,
+    pub cfcs: HashMap<u16, ContentFlags>,
     pub enemies: HashSet<(u32, u32)>,
 
     pub eof: bool,
+
+    current_cfc: u16,
 }
 
 pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
@@ -52,10 +66,10 @@ pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
 const GENERIC_HELPER: u32 = 0x233C;
 
 impl Classifier {
-    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R, killswitch: ErrorChannel) -> Option<Self> {
+    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R, error: ErrorChannel) -> Option<Self> {
         match Self::run_impl(&mut input).await {
             Err(e) => {
-                killswitch.lock().await.replace(e);
+                error.lock().await.replace(e);
                 None
             }
             Ok(d) => Some(d),
@@ -102,8 +116,26 @@ impl Classifier {
             match frame {
                 ReplayFrame::Zone { territory, cfc } => {
                     this.zones.insert(territory);
+                    this.current_cfc = cfc;
                     if cfc > 0 {
-                        this.cfcs.insert(cfc);
+                        this.cfcs.insert(cfc, Default::default());
+                    }
+                }
+                ReplayFrame::ContentFlags { flags } => {
+                    if this.current_cfc == 0 {
+                        warn!("received ContentFlags op ({flags:?}) while cfc = 0");
+                        continue;
+                    }
+                    match flags {
+                        Ok(f) => {
+                            // we get CFLG 0 at the end of the duty before the zone changes
+                            if !f.is_empty() {
+                                this.cfcs.insert(this.current_cfc, f);
+                            }
+                        }
+                        Err(i) => {
+                            warn!("received ContentFlags with unknown backing value: {i:X}")
+                        }
                     }
                 }
                 ReplayFrame::ActorCreate { oid, enemy, nameid } => {
@@ -126,6 +158,31 @@ impl Classifier {
         this.player = recorder.and_then(|i| players.get(&i).copied());
 
         Ok(this)
+    }
+
+    #[tracing::instrument]
+    pub fn score(flags: ContentFlags, has_eof: bool) -> i16 {
+        if flags.contains(ContentFlags::ExplorerMode) {
+            return -100;
+        }
+
+        let mut score = 0i16;
+        if flags.contains(ContentFlags::Unrestricted) {
+            score -= 5;
+        }
+        if flags.contains(ContentFlags::LevelSync) {
+            score += 5;
+        }
+        if flags.contains(ContentFlags::MinLevel) {
+            score += 10;
+        }
+        if flags.contains(ContentFlags::SilenceEcho) {
+            score += 2;
+        }
+        if has_eof {
+            score -= 5;
+        }
+        score
     }
 }
 
