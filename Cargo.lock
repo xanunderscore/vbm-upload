@@ -3633,6 +3633,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "bytes",
+ "crc32fast",
  "ctrlc",
  "extend",
  "eyre",

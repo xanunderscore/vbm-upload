@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 
 use async_compression::brotli::EncoderParams;
 use async_compression::tokio::bufread::{BrotliDecoder, BrotliEncoder};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures_core::Stream;
 use thiserror::Error;
-use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, BufReader};
 use tokio_stream::StreamExt;
 use tokio_util::bytes::TryGetError;
 use tokio_util::codec::FramedRead;
@@ -94,12 +94,11 @@ impl Classifier {
             }
         };
 
-        let start = &b"BLCB"[..];
-
         let uncompressed = futures_util::stream::try_unfold(
             (self, FramedRead::new(reader, ReplayCodec::new())),
             |(classifier, mut framed)| async {
                 if let Some((m_frame, bytes)) = framed.try_next().await? {
+                    debug!("received {} bytes", bytes.len());
                     if let Some(frame) = m_frame {
                         classifier.apply_frame(frame);
                     }
@@ -112,7 +111,7 @@ impl Classifier {
 
         let compressed = BrotliEncoder::new(StreamReader::new(uncompressed));
 
-        Ok(tokio::io::AsyncReadExt::chain(start, compressed))
+        Ok(tokio::io::AsyncReadExt::chain(&b"BLCB"[..], compressed))
     }
 
     fn apply_frame(&mut self, frame: ReplayFrame) {
@@ -149,9 +148,38 @@ impl Classifier {
 
 #[tokio::test]
 async fn test_classifier() -> Result<(), Box<dyn std::error::Error>> {
+    use crc32fast::Hasher;
+
     tracing_subscriber::fmt::init();
 
-    let contents = tokio::fs::File::open("tests/DunScaith_BLM100_2026_12_03_21_21_31.log").await?;
+    let mut contents =
+        tokio::fs::File::open("tests/DunScaith_BLM100_2026_12_03_21_21_31.log").await?;
+
+    let mut c1 = Hasher::new();
+
+    let mut bytes = BytesMut::with_capacity(10 * 1024 * 1024);
+
+    while contents.read_buf(&mut bytes).await? > 0 {
+        c1.update(&bytes.split());
+    }
+
+    let crc_file = c1.finalize();
+
+    contents.seek(std::io::SeekFrom::Start(0)).await?;
+
+    let mut c2 = Hasher::new();
+
+    let mut klass = Classifier::default();
+
+    let mut stream = pin!(klass.run2(contents).await?);
+
+    while stream.read_buf(&mut bytes).await? > 0 {
+        c2.update(&bytes.split());
+    }
+
+    let crc_stream = c2.finalize();
+
+    assert_eq!(crc_file, crc_stream);
 
     /*
     let klass = Classifier::run(contents).await.map_err(|e| {
