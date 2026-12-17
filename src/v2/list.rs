@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::LoggedInUser;
-use crate::stream::ByteStreamExt;
 use crate::util::{Attachment, FilterCategory, OptionExt as _, SdkGetExt as _};
 use crate::v2::delete::DeleteV2;
 use crate::v2::zip::ZipV2;
@@ -122,6 +121,6 @@ pub async fn raw(
             .optional()?
             .or_404()?
             .body
-            .into_stream(),
+            .into_async_read(),
     ))
 }

@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use aws_sdk_s3::types::ObjectAttributes;
 
 use crate::AppState;
-use crate::stream::ByteStreamExt;
 
 pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
     let mut token: Option<String> = None;
@@ -96,7 +95,7 @@ async fn upload_page(
             contents.content_length.unwrap_or(0)
         );
 
-        crate::v2::upload::upload_single(&state, contents.body.into_stream()).await?;
+        crate::v2::upload::upload_single(&state, contents.body.into_async_read()).await?;
 
         state
             .s3

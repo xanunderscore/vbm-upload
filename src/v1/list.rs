@@ -1,6 +1,4 @@
-use axum::body::Body;
 use axum::extract::{Query, State};
-use axum::response::Response;
 use axum_extra::routing::TypedPath;
 use maud::{Markup, html};
 use serde::{Deserialize, Serialize};
@@ -8,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auth::LoggedInUser;
 use crate::error::Result;
-use crate::stream::ByteStreamExt;
 use crate::util::*;
 use crate::v1::zip::ZipV1;
 use crate::v2::list::webpage_v1;
@@ -108,7 +105,7 @@ pub async fn raw(
     RawV1 { path }: RawV1,
     _: LoggedInUser,
     State(app): State<AppState>,
-) -> Result<Response> {
+) -> Result<Attachment> {
     if path.is_empty() {
         return Err(crate::error::VbmError::NotFound("path".into()));
     }
@@ -117,11 +114,11 @@ pub async fn raw(
         .s3
         .get_object()
         .bucket(&app.bucket_name)
-        .key(path)
+        .key(&path)
         .send()
         .await
         .optional()?
         .or_404()?;
 
-    Ok(Response::new(Body::from_stream(obj.body.into_stream())))
+    Ok(Attachment::new(path, obj.body.into_async_read()))
 }

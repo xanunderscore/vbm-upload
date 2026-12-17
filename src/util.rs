@@ -3,14 +3,13 @@ use std::fmt::Display;
 use aws_sdk_s3::config::http::HttpResponse;
 use aws_sdk_s3::error::SdkError;
 use aws_sdk_s3::operation::get_object::GetObjectError;
-use axum::body::Body;
 use axum::http::HeaderValue;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
+use axum::response::IntoResponse;
+use axum_extra::body::AsyncReadBody;
 use extend::ext;
-use futures_core::TryStream;
 use serde::Deserialize;
+use tokio::io::AsyncBufRead;
 
 #[ext]
 pub impl<'a> &'a str {
@@ -113,19 +112,15 @@ pub fn replay_file_name(uuid: &str, class: Option<i16>, level: Option<i16>) -> S
 pub struct Attachment {
     pub filename: String,
     pub content_type: String,
-    pub body: Body,
+    pub body: AsyncReadBody,
 }
 
 impl Attachment {
-    pub fn new<L: Into<String>, S: TryStream + Send + 'static>(name: L, body: S) -> Self
-    where
-        S::Ok: Into<Bytes>,
-        S::Error: Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
-    {
+    pub fn new<L: Into<String>, S: AsyncBufRead + Send + 'static>(name: L, body: S) -> Self {
         Self {
             filename: name.into(),
             content_type: "application/octet-stream".into(),
-            body: Body::from_stream(body),
+            body: AsyncReadBody::new(body),
         }
     }
 
@@ -137,22 +132,25 @@ impl Attachment {
 
 impl IntoResponse for Attachment {
     fn into_response(self) -> axum::response::Response {
-        let mut resp = Response::new(self.body);
-
-        resp.headers_mut().insert(
-            CONTENT_TYPE,
-            HeaderValue::from_str(&self.content_type).unwrap(),
-        );
-        let x = format!(
+        let disposition = format!(
             "attachment; filename*=UTF-8''{}",
             axum_extra::__private::utf8_percent_encode(
                 &self.filename,
                 axum_extra::__private::PATH_SEGMENT
             )
         );
-        resp.headers_mut()
-            .insert(CONTENT_DISPOSITION, HeaderValue::from_str(&x).unwrap());
 
-        resp
+        let headers = [
+            (
+                CONTENT_TYPE,
+                HeaderValue::from_str(&self.content_type).unwrap(),
+            ),
+            (
+                CONTENT_DISPOSITION,
+                HeaderValue::from_str(&disposition).unwrap(),
+            ),
+        ];
+
+        (headers, self.body).into_response()
     }
 }

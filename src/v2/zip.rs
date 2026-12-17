@@ -2,12 +2,9 @@ use async_zip::ZipEntryBuilder;
 use async_zip::tokio::write::ZipFileWriter;
 use axum::extract::{Query, State};
 use axum_extra::routing::TypedPath;
-use bytes::Bytes;
-use futures_core::Stream;
 use serde::Deserialize;
-use tokio::io::{AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt as _, BufReader};
 use tokio_util::compat::{FuturesAsyncWriteCompatExt as _, TokioAsyncWriteCompatExt as _};
-use tokio_util::io::ReaderStream;
 
 use crate::AppState;
 use crate::auth::LoggedInUser;
@@ -70,7 +67,7 @@ pub async fn zip(
 pub fn zip_objects<I: Iterator<Item = (String, String)> + Send + 'static>(
     app: AppState,
     entries: I,
-) -> impl Stream<Item = std::io::Result<Bytes>> {
+) -> impl AsyncBufRead {
     let (reader, writer) = tokio::io::simplex(64 * 1024);
 
     tokio::spawn(async move {
@@ -83,7 +80,7 @@ pub fn zip_objects<I: Iterator<Item = (String, String)> + Send + 'static>(
         result.inspect_err(|e| warn!("Error in zip process, output is incorrect: {e}"))
     });
 
-    ReaderStream::new(reader)
+    BufReader::new(reader)
 }
 
 #[instrument(skip_all)]

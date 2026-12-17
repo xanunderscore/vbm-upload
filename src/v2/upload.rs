@@ -1,20 +1,23 @@
+use std::pin::pin;
+
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum_extra::extract::Multipart;
 use axum_extra::routing::TypedPath;
-use bytes::{Buf as _, Bytes, BytesMut};
-use futures_core::Stream;
+use bytes::{Buf as _, BytesMut};
 use futures_util::TryStreamExt as _;
 use serde::Deserialize;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufRead, AsyncReadExt};
+use tokio_util::io::StreamReader;
 use tracing::instrument;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::Result;
 use crate::replay::Classifier;
+use crate::stream::{BodyExt, io_error};
 
 const BUF_MAX: usize = 10 * 1024 * 1024;
 
@@ -29,7 +32,7 @@ pub async fn post_upload(
     mut payload: Multipart,
 ) -> Result<(StatusCode, &'static str)> {
     while let Some(body) = payload.next_field().await? {
-        upload_single(&state, body.map_err(|e| e.into())).await?;
+        upload_single(&state, StreamReader::new(body.map_err(io_error))).await?;
     }
 
     Ok((StatusCode::CREATED, "OK"))
@@ -41,20 +44,13 @@ pub async fn put_upload(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<(StatusCode, &'static str)> {
-    upload_single(
-        &state,
-        request
-            .into_body()
-            .into_data_stream()
-            .map_err(|e| crate::error::VbmError::Other(e.into())),
-    )
-    .await?;
+    upload_single(&state, request.into_body().into_async_read()).await?;
 
     Ok((StatusCode::CREATED, "OK"))
 }
 
 #[instrument(skip_all)]
-pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
+pub async fn upload_single<S: AsyncBufRead + Send + Unpin + 'static>(
     state: &AppState,
     body: S,
 ) -> crate::error::Result<()> {
@@ -62,71 +58,73 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
     let key = format!("blob/{uuid}.log");
     let mut parts = vec![];
     let mut i = 1i32;
-    let mut body = std::pin::pin!(body);
 
-    let (read, mut write) = tokio::io::simplex(BUF_MAX);
+    let mut classifier = Classifier::default();
 
-    let classify = tokio::spawn(Classifier::run(read));
+    let upload_id: String;
+    let completed: CompletedMultipartUpload;
 
-    let upload_res = state
-        .s3
-        .create_multipart_upload()
-        .bucket(&state.bucket_name)
-        .key(&key)
-        .send()
-        .await?;
-    let upload_id: String = upload_res
-        .upload_id()
-        .expect("upload_id is missing")
-        .to_string();
+    {
+        let mut stream = pin!(classifier.run2(body).await?);
 
-    let mut size_total = 0i32;
-
-    let mut upload_part = async |buf: &mut BytesMut, i: i32| -> crate::error::Result<()> {
-        size_total += buf.len() as i32;
-        let upload_part_res = state
+        let upload_res = state
             .s3
-            .upload_part()
-            .key(&key)
+            .create_multipart_upload()
             .bucket(&state.bucket_name)
-            .upload_id(&upload_id)
-            .body(ByteStream::from(buf.copy_to_bytes(buf.len())))
-            .part_number(i)
+            .key(&key)
             .send()
             .await?;
-        parts.push(
-            CompletedPart::builder()
-                .e_tag(upload_part_res.e_tag.unwrap_or_default())
+        upload_id = upload_res
+            .upload_id()
+            .expect("upload_id is missing")
+            .to_string();
+
+        let mut size_total = 0i32;
+
+        let mut upload_part = async |buf: &mut BytesMut, i: i32| -> crate::error::Result<()> {
+            size_total += buf.len() as i32;
+            let upload_part_res = state
+                .s3
+                .upload_part()
+                .key(&key)
+                .bucket(&state.bucket_name)
+                .upload_id(&upload_id)
+                .body(ByteStream::from(buf.copy_to_bytes(buf.len())))
                 .part_number(i)
-                .build(),
-        );
-        Ok(())
-    };
+                .send()
+                .await?;
+            parts.push(
+                CompletedPart::builder()
+                    .e_tag(upload_part_res.e_tag.unwrap_or_default())
+                    .part_number(i)
+                    .build(),
+            );
+            Ok(())
+        };
 
-    let mut buffer = BytesMut::new();
+        let mut buffer = BytesMut::new();
 
-    while let Some(data) = body.try_next().await? {
-        write.write_all(&data).await?;
-        buffer.extend(data);
-
-        if buffer.len() >= BUF_MAX {
-            debug!("uploading part {i} size {}", buffer.len());
-            upload_part(&mut buffer, i).await?;
-            i += 1;
+        while stream.read_buf(&mut buffer).await? > 0 {
+            if buffer.len() >= BUF_MAX {
+                debug!("uploading part {i} size {}", buffer.len());
+                upload_part(&mut buffer, i).await?;
+                i += 1;
+            }
         }
+
+        if buffer.len() > 0 {
+            debug!("uploading trailing part {i} size {}", buffer.len());
+            upload_part(&mut buffer, i).await?;
+        }
+
+        completed = CompletedMultipartUpload::builder()
+            .set_parts(Some(parts))
+            .build();
     }
 
-    if buffer.len() > 0 {
-        debug!("uploading trailing part {i} size {}", buffer.len());
-        upload_part(&mut buffer, i).await?;
-    }
+    info!("{:?}", classifier.player);
 
-    write.shutdown().await?;
-
-    let completed = CompletedMultipartUpload::builder()
-        .set_parts(Some(parts))
-        .build();
-
+    /*
     if let Ok(task_res) = classify.into_future().await {
         match task_res {
             Ok(c) => {
@@ -202,6 +200,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
             }
         }
     }
+    */
 
     Ok(())
 }
