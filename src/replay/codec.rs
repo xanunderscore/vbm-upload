@@ -1,7 +1,7 @@
 use std::io::{Cursor, Seek};
 
 use aho_corasick::AhoCorasick;
-use bytes::{Buf, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use tokio_util::codec::Decoder;
 
 use crate::replay::classifier::ClassifierError;
@@ -46,7 +46,7 @@ pub enum ReplayFrame {
 }
 
 impl Decoder for ReplayCodec {
-    type Item = ReplayFrame;
+    type Item = (Option<ReplayFrame>, Bytes);
 
     type Error = ClassifierError;
 
@@ -63,24 +63,25 @@ impl Decoder for ReplayCodec {
 
             match self.decode_lookahead(&mut cursor, id) {
                 Ok(r) => {
-                    let consumed = cursor.stream_position().unwrap();
-                    cursor.into_inner().advance(consumed as usize);
-                    Ok(Some(r))
+                    let consumed_len = cursor.stream_position().unwrap();
+                    let consumed = cursor.into_inner().copy_to_bytes(consumed_len as usize);
+                    Ok(Some((Some(r), consumed)))
                 }
                 Err(ClassifierError::EndOfInput) => Ok(None),
                 Err(e) => Err(e),
             }
+        } else if src.len() > 4 {
+            Ok(Some((None, src.copy_to_bytes(src.len() - 4))))
         } else {
-            if src.len() > 4 {
-                src.advance(src.len() - 4);
-            }
             Ok(None)
         }
     }
 
-    // can't tell eof apart since we're not really parsing the input per se
     fn decode_eof(&mut self, buf: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        self.decode(buf)
+        Ok(match self.decode(buf)? {
+            None if buf.len() > 0 => Some((None, buf.split().freeze())),
+            x => x,
+        })
     }
 }
 
@@ -110,10 +111,11 @@ impl ReplayCodec {
                     src.try_get_u32_le()?; // layoutid
                 }
                 self.read_string(src)?; // name
-                let mut nameid = 0u32;
-                if self.version >= 13 {
-                    nameid = src.try_get_u32_le()?; // nameid
-                }
+                let nameid = if self.version >= 13 {
+                    src.try_get_u32_le()? // nameid
+                } else {
+                    0
+                };
                 src.try_get_u16_le()?; // actor type
                 let class = src.try_get_u8()?; // class
                 let level = if self.version >= 12 {

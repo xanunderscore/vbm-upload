@@ -9,6 +9,8 @@ use oauth2::{RequestTokenError, reqwest};
 use std::error::Error as StdError;
 use thiserror::Error;
 
+use crate::replay::classifier::ClassifierError;
+
 pub type Result<T, E = VbmError> = std::result::Result<T, E>;
 
 #[derive(Debug, Error)]
@@ -62,6 +64,7 @@ impl_other!(serde_json::Error);
 impl_other!(tower_sessions::session::Error);
 impl_other!(ByteStreamError);
 impl_other!(ZipError);
+impl_other!(ClassifierError);
 
 impl IntoResponse for VbmError {
     fn into_response(self) -> axum::response::Response {
