@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1",
+  "query": "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1 ORDER BY cfc ASC",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "a8c8e4ccb5a645b8fa36b212bd1e213ab5364daf072eef1538050b4bca2d54ef"
+  "hash": "329514ee9e74c786705d2cffdc4dc04a6fb25e31acf99a4444a397913208d727"
 }

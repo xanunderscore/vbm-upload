@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use aws_sdk_s3::types::ObjectAttributes;
 
 use crate::AppState;
+use crate::replay::classifier::IGNORED_CFCS;
 use crate::stream::ByteStreamExt;
 
 const MAX_REPLAYS_KEPT: i64 = 50;
 
 pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
-    let mut token: Option<String> = None;
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
 
@@ -19,11 +19,24 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
     })
     .expect("handler install failed");
 
-    info!("converting v1 objects");
-    while let Some(next_token) = upload_page(&state, &running, token.take()).await? {
-        token = Some(next_token);
+    delete_unwanted(&state).await?;
+    add_filesize(&state).await?;
+
+    for over_capacity in sqlx::query!(
+        "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1 ORDER BY cfc ASC",
+        MAX_REPLAYS_KEPT
+    )
+    .fetch_all(&state.db)
+    .await?
+    {
+        prune_cfc(over_capacity.cfc, &state).await?;
     }
 
+    Ok(())
+}
+
+#[instrument(skip_all)]
+async fn add_filesize(state: &AppState) -> Result<(), crate::error::VbmError> {
     info!("adding missing filesizes");
     for missing in sqlx::query!("SELECT id, path FROM replay WHERE filesize = 0")
         .fetch_all(&state.db)
@@ -48,20 +61,25 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
             .await?;
         info!("updated {}", missing.id);
     }
-
-    for over_capacity in sqlx::query!(
-        "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1",
-        MAX_REPLAYS_KEPT
-    )
-    .fetch_all(&state.db)
-    .await?
-    {
-        prune_cfc(over_capacity.cfc, &state, &running).await?;
-    }
-
     Ok(())
 }
 
+#[instrument(skip_all)]
+async fn delete_unwanted(state: &AppState) -> Result<(), crate::error::VbmError> {
+    let cc_converted = IGNORED_CFCS.iter().map(|c| *c as i32).collect::<Vec<_>>();
+
+    let deleted = sqlx::query!(
+        "DELETE FROM replay USING replay_cfc cfc WHERE cfc.replay_id = replay.id AND cfc.cfc = ANY ($1) RETURNING path",
+        &cc_converted
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    delete_paths(state, deleted.into_iter().map(|d| d.path)).await
+}
+
+// stays here in case we need it for some reason, v1 upload endpoint is off though
+#[allow(dead_code)]
 async fn upload_page(
     state: &AppState,
     running: &Arc<AtomicBool>,
@@ -94,11 +112,14 @@ async fn upload_page(
             .bucket(&state.bucket_name)
             .key(&key)
             .send()
-            .await?;
+            .await
+            .inspect_err(|e| error!("get object: {e}"))?;
 
         info!("transferring {key} ({} bytes)", contents.content_length.unwrap_or(0));
 
-        crate::v2::upload::upload_single(&state, contents.body.into_stream()).await?;
+        if let Err(e) = crate::v2::upload::upload_single(&state, contents.body.into_stream()).await {
+            warn!("transfer failed: {e}");
+        }
 
         state
             .s3
@@ -106,15 +127,15 @@ async fn upload_page(
             .bucket(&state.bucket_name)
             .key(&key)
             .send()
-            .await?;
+            .await
+            .inspect_err(|e| error!("delete object: {e}"))?;
     }
 
     Ok(response.next_continuation_token)
 }
 
-async fn prune_cfc(cfc: i32, state: &AppState, running: &Arc<AtomicBool>) -> crate::error::Result<()> {
-    info!("pruning replays for CFC {cfc}");
-
+#[instrument(skip(state))]
+async fn prune_cfc(cfc: i32, state: &AppState) -> crate::error::Result<()> {
     let undesirables = sqlx::query!(
         r#"
         WITH delete_batch AS (
@@ -132,12 +153,15 @@ async fn prune_cfc(cfc: i32, state: &AppState, running: &Arc<AtomicBool>) -> cra
     .fetch_all(&state.db)
     .await?;
 
-    let n = undesirables.len();
+    delete_paths(state, undesirables.into_iter().map(|u| u.path)).await
+}
 
-    for (i, replay) in undesirables.into_iter().enumerate() {
-        let full_path = format!("blob/{}.log", replay.path);
+#[instrument(skip_all, fields(n = paths.len()))]
+async fn delete_paths<I: ExactSizeIterator<Item = String>>(state: &AppState, paths: I) -> crate::error::Result<()> {
+    for (i, path) in paths.into_iter().enumerate() {
+        let full_path = format!("blob/{path}.log");
 
-        info!("deleting {full_path} ({i}/{n} {cfc})");
+        info!("deleting {full_path} #{i}");
 
         state
             .s3
@@ -146,11 +170,6 @@ async fn prune_cfc(cfc: i32, state: &AppState, running: &Arc<AtomicBool>) -> cra
             .key(full_path)
             .send()
             .await?;
-
-        if !running.load(Ordering::SeqCst) {
-            info!("goodbye");
-            return Ok(());
-        }
     }
 
     Ok(())

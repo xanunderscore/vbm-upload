@@ -3712,6 +3712,7 @@ dependencies = [
  "futures-util",
  "http-body",
  "http-body-util",
+ "lazy_static",
  "log",
  "maud",
  "num-traits",

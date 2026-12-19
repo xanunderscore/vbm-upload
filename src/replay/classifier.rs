@@ -23,6 +23,8 @@ pub enum ClassifierError {
     ParseError(String),
     #[error("More input expected")]
     EndOfInput,
+    #[error("Replay failed the filtering step: {0}")]
+    UnwantedReplay(String),
 }
 
 impl From<TryGetError> for ClassifierError {
@@ -64,6 +66,32 @@ pub struct Classifier {
 pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
 
 const GENERIC_HELPER: u32 = 0x233C;
+
+fn ignored_cfcs() -> HashSet<u16> {
+    let mut hs = HashSet::default();
+
+    // gold saucer
+    hs.extend([
+        195, 197, 198, 199, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+        499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520,
+        521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 552, 553, 554, 555, 556, 557, 558,
+        559, 560, 561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 600,
+        601, 602, 603, 604, 605, 606, 607, 608, 640, 641, 642, 643, 644, 645, 650, 705, 706, 707, 708, 709, 710, 711,
+        712, 713, 755, 756, 766, 767, 768, 769, 773, 927, 928, 929, 930, 931, 932, 933, 934, 935, 958, 1081, 1082,
+        1083, 1095,
+    ]);
+
+    // ocean fishing
+    hs.extend([
+        721, 730, 731, 732, 733, 734, 770, 771, 772, 773, 774, 775, 952, 953, 954, 955, 956, 957, 1098, 1099, 1100,
+    ]);
+
+    hs
+}
+
+lazy_static::lazy_static! {
+    pub static ref IGNORED_CFCS: HashSet<u16> = ignored_cfcs();
+}
 
 impl Classifier {
     pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R, error: ErrorChannel) -> Option<Self> {
@@ -118,6 +146,11 @@ impl Classifier {
                     this.zones.insert(territory);
                     this.current_cfc = cfc;
                     if cfc > 0 {
+                        if IGNORED_CFCS.contains(&cfc) {
+                            return Err(ClassifierError::UnwantedReplay(format!(
+                                "CFC {cfc} is in the ignored list"
+                            )));
+                        }
                         this.cfcs.insert(cfc, Default::default());
                     }
                 }
