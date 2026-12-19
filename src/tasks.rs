@@ -19,7 +19,7 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
     })
     .expect("handler install failed");
 
-    delete_unwanted(&state).await?;
+    delete_ignored(&state).await?;
     add_filesize(&state).await?;
 
     for over_capacity in sqlx::query!(
@@ -65,7 +65,7 @@ async fn add_filesize(state: &AppState) -> Result<(), crate::error::VbmError> {
 }
 
 #[instrument(skip_all)]
-async fn delete_unwanted(state: &AppState) -> Result<(), crate::error::VbmError> {
+async fn delete_ignored(state: &AppState) -> Result<(), crate::error::VbmError> {
     let cc_converted = IGNORED_CFCS.iter().map(|c| *c as i32).collect::<Vec<_>>();
 
     let deleted = sqlx::query!(
@@ -75,7 +75,16 @@ async fn delete_unwanted(state: &AppState) -> Result<(), crate::error::VbmError>
     .fetch_all(&state.db)
     .await?;
 
-    delete_paths(state, deleted.into_iter().map(|d| d.path)).await
+    bulk_delete(state, deleted.into_iter().map(|d| d.path)).await?;
+
+    sqlx::query!(
+        "DELETE FROM counters WHERE category = 'cfc' AND id = ANY ($1)",
+        &cc_converted
+    )
+    .execute(&state.db)
+    .await?;
+
+    Ok(())
 }
 
 // stays here in case we need it for some reason, v1 upload endpoint is off though
@@ -153,11 +162,11 @@ async fn prune_cfc(cfc: i32, state: &AppState) -> crate::error::Result<()> {
     .fetch_all(&state.db)
     .await?;
 
-    delete_paths(state, undesirables.into_iter().map(|u| u.path)).await
+    bulk_delete(state, undesirables.into_iter().map(|u| u.path)).await
 }
 
 #[instrument(skip_all, fields(n = paths.len()))]
-async fn delete_paths<I: ExactSizeIterator<Item = String>>(state: &AppState, paths: I) -> crate::error::Result<()> {
+async fn bulk_delete<I: ExactSizeIterator<Item = String>>(state: &AppState, paths: I) -> crate::error::Result<()> {
     for (i, path) in paths.into_iter().enumerate() {
         let full_path = format!("blob/{path}.log");
 
