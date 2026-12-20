@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use aws_sdk_s3::types::ObjectAttributes;
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::replay::classifier::IGNORED_CFCS;
@@ -9,16 +10,8 @@ use crate::stream::ByteStreamExt;
 
 const MAX_REPLAYS_KEPT: i64 = 50;
 
-pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
-    let running = Arc::new(AtomicBool::new(true));
-    let r = running.clone();
-
-    ctrlc::set_handler(move || {
-        info!("ctrl-c, canceling after upload finishes");
-        r.store(false, Ordering::SeqCst);
-    })
-    .expect("handler install failed");
-
+#[instrument(skip_all)]
+pub async fn cleanup(state: &AppState, cancel: &CancellationToken) -> crate::error::Result<()> {
     delete_ignored(&state).await?;
     add_filesize(&state).await?;
 
@@ -30,7 +23,12 @@ pub async fn v2_migrate(state: AppState) -> crate::error::Result<()> {
     .await?
     {
         prune_cfc(over_capacity.cfc, &state).await?;
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
     }
+
+    info!("done");
 
     Ok(())
 }

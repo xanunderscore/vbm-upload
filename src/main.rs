@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::Request;
 use axum::response::Redirect;
@@ -16,6 +17,9 @@ use oauth2::reqwest::ClientBuilder;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool};
 use tokio::sync::Mutex;
+use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tower_http::normalize_path::NormalizePathLayer;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
@@ -51,6 +55,72 @@ struct AppState {
     pub bucket_name: String,
     pub known_users: Arc<Vec<String>>,
     pub enforce_auth: bool,
+}
+
+async fn run_frontend(state: AppState, cancel: CancellationToken) -> crate::error::Result<()> {
+    let session_layer = SessionManagerLayer::new(FileSessionStorage::new_in_folder(
+        std::env::var("SESSION_DIR")
+            .map(|d| Cow::Owned(PathBuf::from(d)))
+            .unwrap_or(Cow::Borrowed(Path::new(".sessions"))),
+    ))
+    .with_secure(false)
+    .with_same_site(tower_sessions::cookie::SameSite::Lax);
+
+    let app = Router::new()
+        .typed_get(auth::callback)
+        .typed_get(auth::login)
+        .merge(
+            Router::new()
+                .typed_post(v2::upload::post_upload)
+                .typed_put(v2::upload::put_upload)
+                .typed_get(v2::list::list)
+                .typed_get(v2::list::raw)
+                .typed_get(v2::zip::zip)
+                .typed_get(v2::search::page)
+                .typed_get(v2::search::replays)
+                .typed_get(v2::search::facets)
+                .typed_post(v2::delete::delete),
+        )
+        .merge(
+            Router::new()
+                .route("/v1", get(|| async { Redirect::permanent("/v1/list") }))
+                .route(
+                    "/v1/list",
+                    get(|a, b, c| v1::list::list(crate::v1::list::ListV1::from(""), a, b, c)),
+                )
+                .typed_get(v1::list::list)
+                .typed_get(v1::list::raw)
+                .typed_get(v1::zip::zip),
+        )
+        .nest_service("/static", ServeDir::new("static"))
+        .layer(TraceLayer::new_for_http())
+        .layer(session_layer)
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
+
+    axum::serve(
+        listener,
+        ServiceExt::<Request>::into_make_service(NormalizePathLayer::trim_trailing_slash().layer(app)),
+    )
+    .with_graceful_shutdown(cancel.cancelled_owned())
+    .await?;
+
+    Ok(())
+}
+
+async fn run_tasks(state: AppState, cancel: CancellationToken) -> crate::error::Result<()> {
+    loop {
+        if let Err(e) = tasks::cleanup(&state, &cancel).await {
+            error!("Worker panicked: {e:?}");
+            return Ok(());
+        }
+
+        tokio::select! {
+            _ = cancel.cancelled() => { return Ok(()) },
+            _ = sleep(Duration::from_hours(1)) => {}
+        }
+    }
 }
 
 #[tokio::main]
@@ -103,59 +173,30 @@ async fn main() -> std::io::Result<()> {
         enforce_auth,
     };
 
-    if let Some(subcommand) = std::env::args().into_iter().nth(1) {
-        if subcommand == "migrate" {
-            tasks::v2_migrate(appstate).await.expect("migration failed");
-            return Ok(());
-        } else {
-            panic!("unrecognized subcommand {subcommand:?}");
+    let tasks = TaskTracker::new();
+    let cancel = CancellationToken::new();
+
+    tasks.spawn(run_frontend(appstate.clone(), cancel.clone()));
+    tasks.spawn(run_tasks(appstate, cancel.clone()));
+    tasks.spawn(async move {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("unable to register SIGTERM handler");
+
+        tokio::select! {
+            _ = term.recv() => {
+                debug!("received SIGTERM");
+                cancel.cancel();
+            }
+            _ = tokio::signal::ctrl_c() => {
+                debug!("received SIGINT");
+                cancel.cancel();
+            }
+            _ = cancel.cancelled() => {}
         }
-    }
+    });
+    tasks.close();
 
-    let session_layer = SessionManagerLayer::new(FileSessionStorage::new_in_folder(
-        std::env::var("SESSION_DIR")
-            .map(|d| Cow::Owned(PathBuf::from(d)))
-            .unwrap_or(Cow::Borrowed(Path::new(".sessions"))),
-    ))
-    .with_secure(false)
-    .with_same_site(tower_sessions::cookie::SameSite::Lax);
+    tasks.wait().await;
 
-    let app = Router::new()
-        .typed_get(auth::callback)
-        .typed_get(auth::login)
-        .merge(
-            Router::new()
-                .typed_post(v2::upload::post_upload)
-                .typed_put(v2::upload::put_upload)
-                .typed_get(v2::list::list)
-                .typed_get(v2::list::raw)
-                .typed_get(v2::zip::zip)
-                .typed_get(v2::search::page)
-                .typed_get(v2::search::replays)
-                .typed_get(v2::search::facets)
-                .typed_post(v2::delete::delete),
-        )
-        .merge(
-            Router::new()
-                .route("/v1", get(|| async { Redirect::permanent("/v1/list") }))
-                .route(
-                    "/v1/list",
-                    get(|a, b, c| v1::list::list(crate::v1::list::ListV1::from(""), a, b, c)),
-                )
-                .typed_get(v1::list::list)
-                .typed_get(v1::list::raw)
-                .typed_get(v1::zip::zip),
-        )
-        .nest_service("/static", ServeDir::new("static"))
-        .layer(TraceLayer::new_for_http())
-        .layer(session_layer)
-        .with_state(appstate);
-
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
-
-    axum::serve(
-        listener,
-        ServiceExt::<Request>::into_make_service(NormalizePathLayer::trim_trailing_slash().layer(app)),
-    )
-    .await
+    Ok(())
 }

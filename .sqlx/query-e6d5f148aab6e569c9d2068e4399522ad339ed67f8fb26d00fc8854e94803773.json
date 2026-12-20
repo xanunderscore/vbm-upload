@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM counters WHERE category = 'cfc' AND id = ANY ($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e6d5f148aab6e569c9d2068e4399522ad339ed67f8fb26d00fc8854e94803773"
+}
