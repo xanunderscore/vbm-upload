@@ -2,15 +2,20 @@
 
 set -e
 
+export DOCKER_HOST="ssh://root@amixan.com"
+
 case "$1" in
     migrate)
-        DOCKER_HOST="ssh://root@amixan.com" docker exec -t vbm-upload-browser-1 vbm-upload migrate
+        docker exec -t vbm-upload-browser-1 vbm-upload migrate
         ;;
     dump)
-        DOCKER_HOST="ssh://root@amixan.com" docker exec -t vbm-upload-database-1 pg_dump -U vbm -a > /tmp/prod.sql
+        docker exec -t vbm-upload-database-1 pg_dump -U vbm -a > /tmp/prod.sql
         ;;
     psql)
-        DOCKER_HOST="ssh://root@amixan.com" docker exec -it vbm-upload-database-1 psql -U vbm
+        docker exec -it vbm-upload-database-1 psql -U vbm
+        ;;
+    logs)
+        docker compose logs -f -n 50 "${@:2}"
         ;;
     *)
         echo "don't know command $1"
