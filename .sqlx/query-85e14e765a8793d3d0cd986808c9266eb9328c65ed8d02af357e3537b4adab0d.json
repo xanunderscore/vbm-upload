@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO replay_cfc (replay_id, cfc, score)\n           (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "85e14e765a8793d3d0cd986808c9266eb9328c65ed8d02af357e3537b4adab0d"
+}

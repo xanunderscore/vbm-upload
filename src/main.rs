@@ -28,8 +28,11 @@ use tower_sessions::SessionManagerLayer;
 use tower_sessions_file_store::FileSessionStorage;
 use url::Url;
 
+use crate::ignores::Ignores;
+
 mod auth;
 mod error;
+mod ignores;
 mod replay;
 mod stream;
 mod util;
@@ -54,6 +57,7 @@ struct AppState {
     pub http: oauth2::reqwest::Client,
     pub bucket_name: String,
     pub known_users: Arc<Vec<String>>,
+    pub ignores: Arc<Ignores>,
     pub enforce_auth: bool,
 }
 
@@ -160,6 +164,8 @@ async fn main() -> std::io::Result<()> {
 
     let client = aws_sdk_s3::Client::new(&config);
 
+    let ignores_txt = tokio::fs::read_to_string("ignorelist.toml").await?;
+
     let appstate = AppState {
         s3: client,
         db,
@@ -170,6 +176,7 @@ async fn main() -> std::io::Result<()> {
             .expect("http client init failure"),
         bucket_name: std::env::var("BUCKET_NAME").expect("BUCKET_NAME not set"),
         known_users,
+        ignores: Arc::new(toml::from_str(&ignores_txt).expect("parse error")),
         enforce_auth,
     };
 

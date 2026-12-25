@@ -5,3 +5,5 @@ docker-compose.yml
 Dockerfile
 session.key
 target/
+ignorelist.toml
+users.toml

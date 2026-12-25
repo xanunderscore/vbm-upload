@@ -6,6 +6,8 @@ services:
     configs:
       - source: users
         target: /app/users.toml
+      - source: ignores
+        target: /app/ignorelist.toml
     environment:
       OID_REDIRECT: "http://browse.amixan.com/oauth2/callback"
       BUCKET_NAME: vbm-upload
@@ -44,6 +46,8 @@ configs:
     file: ./deploy/nginx.conf
   users:
     file: ./users.toml
+  ignores:
+    file: ./ignorelist.toml
 
 volumes:
   app-data:

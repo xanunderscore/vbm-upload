@@ -72,6 +72,20 @@ pub impl<T, E> Result<T, E> {
     }
 }
 
+#[ext(name = IterExt)]
+pub impl<'a, I: 'a, T: Iterator<Item = &'a I>> T {
+    fn to_vec(self) -> Vec<I>
+    where
+        I: Copy,
+    {
+        self.to_vecf(|i| *i)
+    }
+
+    fn to_vecf<A, F: Fn(&'a I) -> A>(self, f: F) -> Vec<A> {
+        self.map(f).collect()
+    }
+}
+
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum FilterCategory {
     #[serde(rename = "tt")]

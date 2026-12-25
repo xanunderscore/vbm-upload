@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM replay_actor WHERE oid = ANY ($1) OR nameid = ANY ($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc30e6447c39c649e84130edf30b3e8fe9a8a3c0e0ce354049232404e384b232"
+}

@@ -5,8 +5,8 @@ use aws_sdk_s3::types::ObjectAttributes;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
-use crate::replay::classifier::IGNORED_CFCS;
 use crate::stream::ByteStreamExt;
+use crate::util::IterExt;
 
 const MAX_REPLAYS_KEPT: i64 = 50;
 
@@ -64,7 +64,7 @@ async fn add_filesize(state: &AppState) -> Result<(), crate::error::VbmError> {
 
 #[instrument(skip_all)]
 async fn delete_ignored(state: &AppState) -> Result<(), crate::error::VbmError> {
-    let cc_converted = IGNORED_CFCS.iter().map(|c| *c as i32).collect::<Vec<_>>();
+    let cc_converted = state.ignores.cfc.iter().to_vecf(|i| *i as i32);
 
     let deleted = sqlx::query!(
         "DELETE FROM replay USING replay_cfc cfc WHERE cfc.replay_id = replay.id AND cfc.cfc = ANY ($1) RETURNING path",
@@ -78,6 +78,24 @@ async fn delete_ignored(state: &AppState) -> Result<(), crate::error::VbmError> 
     sqlx::query!(
         "DELETE FROM counters WHERE category = 'cfc' AND id = ANY ($1)",
         &cc_converted
+    )
+    .execute(&state.db)
+    .await?;
+
+    let oid_converted = state.ignores.oid.iter().to_vecf(|i| *i as i32);
+    let nameid_converted = state.ignores.name.iter().to_vecf(|i| *i as i32);
+
+    sqlx::query!(
+        "DELETE FROM replay_actor WHERE oid = ANY ($1) OR nameid = ANY ($2)",
+        &oid_converted,
+        &nameid_converted
+    )
+    .execute(&state.db)
+    .await?;
+
+    sqlx::query!(
+        "DELETE FROM counters WHERE category = 'name' AND id = ANY ($1)",
+        &nameid_converted
     )
     .execute(&state.db)
     .await?;

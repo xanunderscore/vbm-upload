@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO replay_territory (replay_id, territory)\n           (SELECT $1, UNNEST FROM UNNEST($2::int[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8611295a622f9faffe8fe3131ead0dd3ad4d2872e633b2a82583c6e67fd03571"
+}

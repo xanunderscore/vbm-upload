@@ -10,6 +10,7 @@ use tokio_stream::StreamExt;
 use tokio_util::bytes::TryGetError;
 use tokio_util::codec::FramedRead;
 
+use crate::ignores::Ignores;
 use crate::replay::codec::{ReplayCodec, ReplayFrame};
 use crate::util::ErrExt;
 
@@ -51,12 +52,18 @@ pub struct Player {
     pub level: i32,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Enemy {
+    pub oid: u32,
+    pub nameid: u32,
+}
+
 #[derive(Debug, Default)]
 pub struct Classifier {
     pub player: Option<Player>,
     pub zones: HashSet<u16>,
     pub cfcs: HashMap<u16, ContentFlags>,
-    pub enemies: HashSet<(u32, u32)>,
+    pub enemies: HashSet<Enemy>,
 
     pub eof: bool,
 
@@ -65,49 +72,13 @@ pub struct Classifier {
 
 pub type ErrorChannel = Arc<Mutex<Option<ClassifierError>>>;
 
-const GENERIC_HELPER: u32 = 0x233C;
-
-fn ignored_cfcs() -> HashSet<u16> {
-    let mut hs = HashSet::default();
-
-    // pvp
-    hs.extend([
-        127, 130, 180, 277, 599, 701, 835, 836, 837, 838, 839, 840, 841, 842, 843, 847, 848, 849, 850, 851, 852, 853,
-        854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 887, 888, 889, 890, 891, 892, 893, 894, 895, 912, 913,
-        914, 915, 916, 917, 918, 919, 920, 921, 922, 923, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977, 978,
-        1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1080, 1102, 1103, 1104, 1105, 1106,
-        1107, 1108, 1109, 1110, 1111, 1112, 1113,
-    ]);
-
-    // gold saucer
-    hs.extend([
-        195, 197, 198, 199, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
-        499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520,
-        521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 552, 553, 554, 555, 556, 557, 558,
-        559, 560, 561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 600,
-        601, 602, 603, 604, 605, 606, 607, 608, 640, 641, 642, 643, 644, 645, 650, 705, 706, 707, 708, 709, 710, 711,
-        712, 713, 755, 756, 766, 767, 768, 769, 773, 927, 928, 929, 930, 931, 932, 933, 934, 935, 958, 1081, 1082,
-        1083, 1095,
-    ]);
-
-    // ocean fishing
-    hs.extend([
-        721, 730, 731, 732, 733, 734, 770, 771, 772, 773, 774, 775, 952, 953, 954, 955, 956, 957, 1098, 1099, 1100,
-    ]);
-
-    // diadem
-    hs.extend([753]);
-
-    hs
-}
-
-lazy_static::lazy_static! {
-    pub static ref IGNORED_CFCS: HashSet<u16> = ignored_cfcs();
-}
-
 impl Classifier {
-    pub async fn run<R: AsyncRead + Send + Unpin>(mut input: R, error: ErrorChannel) -> Option<Self> {
-        match Self::run_impl(&mut input).await {
+    pub async fn run<R: AsyncRead + Send + Unpin>(
+        mut input: R,
+        ignores: &Ignores,
+        error: ErrorChannel,
+    ) -> Option<Self> {
+        match Self::run_impl(&mut input, ignores).await {
             Err(e) => {
                 error.lock().await.replace(e);
                 None
@@ -116,7 +87,7 @@ impl Classifier {
         }
     }
 
-    async fn run_impl<R: AsyncRead + Send + Unpin>(input: &mut R) -> Result<Self, ClassifierError> {
+    async fn run_impl<R: AsyncRead + Send + Unpin>(input: &mut R, ignores: &Ignores) -> Result<Self, ClassifierError> {
         let mut input = BufReader::new(input);
         let mut magic = [0u8; 4];
 
@@ -158,7 +129,7 @@ impl Classifier {
                     this.zones.insert(territory);
                     this.current_cfc = cfc;
                     if cfc > 0 {
-                        if IGNORED_CFCS.contains(&cfc) {
+                        if ignores.cfc.contains(&cfc) {
                             return Err(ClassifierError::UnwantedReplay(format!(
                                 "CFC {cfc} is in the ignored list"
                             )));
@@ -184,8 +155,8 @@ impl Classifier {
                     }
                 }
                 ReplayFrame::ActorCreate { oid, enemy, nameid } => {
-                    if enemy && oid != GENERIC_HELPER {
-                        this.enemies.insert((oid, nameid));
+                    if enemy && !ignores.oid.contains(&oid) && !ignores.name.contains(&nameid) {
+                        this.enemies.insert(Enemy { oid, nameid });
                     }
                 }
                 ReplayFrame::PlayerCreate { instance, class, level } => {
@@ -237,7 +208,7 @@ async fn test_classifier() -> Result<(), Box<dyn std::error::Error>> {
 
     let contents = tokio::fs::File::open("tests/DunScaith_BLM100_2026_12_03_21_21_31.log").await?;
 
-    let klass = Classifier::run(contents, Default::default())
+    let klass = Classifier::run(contents, &Default::default(), Default::default())
         .await
         .expect("classifier error");
 

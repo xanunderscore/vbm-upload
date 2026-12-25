@@ -71,7 +71,9 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
 
     let cerror = ErrorChannel::default();
 
-    let classify = tokio::spawn(Classifier::run(read, Arc::clone(&cerror)));
+    let ig = Arc::clone(&state.ignores);
+    let ce = Arc::clone(&cerror);
+    let classify = tokio::spawn(async move { Classifier::run(read, &ig, ce).await });
 
     let upload_res = state
         .s3
@@ -185,7 +187,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
 
     sqlx::query!(
         r#"INSERT INTO replay_territory (replay_id, territory)
-                        (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
+           (SELECT $1, UNNEST FROM UNNEST($2::int[]))"#,
         id,
         &zones
     )
@@ -200,7 +202,7 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
 
     sqlx::query!(
         r#"INSERT INTO replay_cfc (replay_id, cfc, score)
-                        (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[]))"#,
+           (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[]))"#,
         id,
         &cfcids,
         &scores
@@ -208,11 +210,12 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
     .execute(&state.db)
     .await?;
 
-    let (oids, mut nameids): (Vec<i32>, Vec<i32>) = c.enemies.into_iter().map(|e| (e.0 as i32, e.1 as i32)).unzip();
+    let (oids, mut nameids): (Vec<i32>, Vec<i32>) =
+        c.enemies.into_iter().map(|e| (e.oid as i32, e.nameid as i32)).unzip();
 
     sqlx::query!(
         r#"INSERT INTO replay_actor (replay_id, oid, nameid)
-                        (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))"#,
+           (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::int[]))"#,
         id,
         &oids,
         &nameids,
