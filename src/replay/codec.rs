@@ -15,14 +15,24 @@ impl ReplayCodec {
     pub fn new() -> Self {
         Self {
             version: 0,
-            searcher: AhoCorasick::new(&[b"VER ", b"ACT+", b"ZONE", b"PAR ", b"CFLG"]).unwrap(),
+            searcher: AhoCorasick::new(&[
+                b"VER ", b"ACT+", b"ZONE", b"PAR ", b"CFLG", b"FRAM", b"COM+", b"COM-", b"ACT-", b"DIRU",
+            ])
+            .unwrap(),
         }
     }
 }
 
 #[derive(Debug)]
 pub enum ReplayFrame {
-    Version,
+    Version {
+        /// QPC ticks per second
+        frequency: u64,
+    },
+    /// start of a game frame, every op after it happened at this time
+    FrameStart {
+        qpc: u64,
+    },
     Zone {
         territory: u16,
         cfc: u16,
@@ -45,6 +55,16 @@ pub enum ReplayFrame {
     PartySlot {
         slot: i32,
         instance: u64,
+    },
+    ActorCombat {
+        instance: u64,
+        in_combat: bool,
+    },
+    ActorDestroy {
+        instance: u64,
+    },
+    DirectorUpdate {
+        update: u32,
     },
 }
 
@@ -100,7 +120,13 @@ impl ReplayCodec {
                         self.version
                     )));
                 }
-                Ok(ReplayFrame::Version)
+                Ok(ReplayFrame::Version {
+                    frequency: if self.version >= 10 {
+                        src.try_get_u64_le()?
+                    } else {
+                        10_000_000
+                    },
+                })
             }
 
             1 => {
@@ -165,6 +191,34 @@ impl ReplayCodec {
                 let raw = src.try_get_u32_le()?;
                 Ok(ReplayFrame::ContentFlags {
                     flags: ContentFlags::from_bits(raw).ok_or(raw),
+                })
+            }
+
+            5 => {
+                src.try_get_f64_le()?; // previous update time
+                src.try_get_u64_le()?; // gauge
+                if self.version >= 18 {
+                    src.try_get_u64_le()?; // gauge, second half
+                }
+                Ok(ReplayFrame::FrameStart {
+                    // older logs don't have timestamps
+                    qpc: if self.version >= 10 { src.try_get_u64_le()? } else { 0 },
+                })
+            }
+
+            6 | 7 => Ok(ReplayFrame::ActorCombat {
+                instance: src.try_get_u64_le()?,
+                in_combat: pattern == 6,
+            }),
+
+            8 => Ok(ReplayFrame::ActorDestroy {
+                instance: src.try_get_u64_le()?,
+            }),
+
+            9 => {
+                src.try_get_u32_le()?; // director id
+                Ok(ReplayFrame::DirectorUpdate {
+                    update: src.try_get_u32_le()?,
                 })
             }
 

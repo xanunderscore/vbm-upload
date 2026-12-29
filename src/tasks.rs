@@ -5,8 +5,10 @@ use aws_sdk_s3::types::ObjectAttributes;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
+use crate::replay::Classifier;
+use crate::replay::classifier::ErrorChannel;
 use crate::stream::ByteStreamExt;
-use crate::util::IterExt;
+use crate::util::{IterExt, SdkGetExt};
 
 const MAX_REPLAYS_KEPT: i64 = 50;
 
@@ -14,9 +16,14 @@ const MAX_REPLAYS_KEPT: i64 = 50;
 pub async fn cleanup(state: &AppState, cancel: &CancellationToken) -> crate::error::Result<()> {
     delete_ignored(&state).await?;
     add_filesize(&state).await?;
+    add_pull_times(&state, cancel).await?;
+    if cancel.is_cancelled() {
+        return Ok(());
+    }
 
+    // COUNT(pull_time) skips nulls, so a duty is only pruned once all of its replays can be compared
     for over_capacity in sqlx::query!(
-        "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1 ORDER BY cfc ASC",
+        "SELECT cfc FROM replay_cfc GROUP BY cfc HAVING COUNT(*) > $1 AND COUNT(*) = COUNT(pull_time) ORDER BY cfc ASC",
         MAX_REPLAYS_KEPT
     )
     .fetch_all(&state.db)
@@ -59,6 +66,75 @@ async fn add_filesize(state: &AppState) -> Result<(), crate::error::VbmError> {
             .await?;
         info!("updated {}", missing.id);
     }
+    Ok(())
+}
+
+/// Classifies replays that were uploaded before pull times were measured.
+#[instrument(skip_all)]
+async fn add_pull_times(state: &AppState, cancel: &CancellationToken) -> crate::error::Result<()> {
+    info!("adding missing pull times");
+    for missing in sqlx::query!(
+        "SELECT id, path FROM replay WHERE EXISTS
+            (SELECT 1 FROM replay_cfc c WHERE c.replay_id = replay.id AND c.pull_time IS NULL)"
+    )
+    .fetch_all(&state.db)
+    .await?
+    {
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+
+        // one failed download shouldn't stop the rest, it stays null and gets another try next time
+        match add_pull_time(state, missing.id, &missing.path).await {
+            Ok(()) => info!("updated {}", missing.id),
+            Err(e) => warn!("unable to measure {}: {e}", missing.id),
+        }
+    }
+    Ok(())
+}
+
+async fn add_pull_time(state: &AppState, id: i32, path: &str) -> crate::error::Result<()> {
+    let object = state
+        .s3
+        .get_object()
+        .bucket(&state.bucket_name)
+        .key(format!("blob/{path}.log"))
+        .send()
+        .await
+        .optional()?;
+
+    if let Some(object) = object {
+        // read everything first, so that a network error isn't mistaken for a broken replay
+        let contents = object.body.collect().await?.into_bytes();
+
+        let error = ErrorChannel::default();
+        if let Some(c) = Classifier::run(std::io::Cursor::new(contents), &state.ignores, error.clone()).await {
+            let (cfcids, scores, pull_times) = c.rank_cfcs();
+
+            sqlx::query!(
+                "UPDATE replay_cfc SET score = new.score, pull_time = new.pull_time
+                FROM UNNEST($2::int[], $3::smallint[], $4::int[]) AS new (cfc, score, pull_time)
+                WHERE replay_id = $1 AND replay_cfc.cfc = new.cfc",
+                id,
+                &cfcids,
+                &scores,
+                &pull_times
+            )
+            .execute(&state.db)
+            .await?;
+        } else {
+            warn!("unable to classify {id}: {:?}", error.lock().await);
+        }
+    }
+
+    // missing or unreadable, don't try it again
+    sqlx::query!(
+        "UPDATE replay_cfc SET pull_time = 0 WHERE replay_id = $1 AND pull_time IS NULL",
+        id
+    )
+    .execute(&state.db)
+    .await?;
+
     Ok(())
 }
 
@@ -167,7 +243,7 @@ async fn prune_cfc(cfc: i32, state: &AppState) -> crate::error::Result<()> {
             SELECT id FROM replay
             INNER JOIN replay_cfc c ON c.replay_id = replay.id
             WHERE c.cfc = $1
-            ORDER BY c.score DESC, filesize DESC
+            ORDER BY c.score DESC, c.pull_time DESC, filesize DESC
             OFFSET $2
         )
         DELETE FROM replay USING delete_batch as del WHERE replay.id = del.id

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH delete_batch AS (\n            SELECT id FROM replay\n            INNER JOIN replay_cfc c ON c.replay_id = replay.id\n            WHERE c.cfc = $1\n            ORDER BY c.score DESC, filesize DESC\n            OFFSET $2\n        )\n        DELETE FROM replay USING delete_batch as del WHERE replay.id = del.id\n        RETURNING replay.id, replay.path",
+  "query": "SELECT id, path FROM replay WHERE EXISTS\n            (SELECT 1 FROM replay_cfc c WHERE c.replay_id = replay.id AND c.pull_time IS NULL)",
   "describe": {
     "columns": [
       {
@@ -27,15 +27,12 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Int4",
-        "Int8"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
       false
     ]
   },
-  "hash": "fd91415f829495fe7352b488f2b2b4d55662da999990a3abbd5c31ddd865a6b5"
+  "hash": "3929a5c9a91ed7bb6ff595b424fa8b0f5769f0edd6742dd5a17d3c521b8ccc05"
 }

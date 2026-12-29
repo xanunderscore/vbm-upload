@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE replay_cfc SET score = new.score, pull_time = new.pull_time\n                FROM UNNEST($2::int[], $3::smallint[], $4::int[]) AS new (cfc, score, pull_time)\n                WHERE replay_id = $1 AND replay_cfc.cfc = new.cfc",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4Array",
+        "Int2Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0a0584af122d377bd775443348de81b6c9002bfd6d25d8027690081299d7173"
+}

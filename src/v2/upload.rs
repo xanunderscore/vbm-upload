@@ -183,6 +183,8 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
     .await?
     .id;
 
+    let (cfcids, scores, pull_times) = c.rank_cfcs();
+
     let zones: Vec<i32> = c.zones.into_iter().map(|z| z as i32).collect::<Vec<_>>();
 
     sqlx::query!(
@@ -194,18 +196,13 @@ pub async fn upload_single<S: Stream<Item = crate::error::Result<Bytes>>>(
     .execute(&state.db)
     .await?;
 
-    let (cfcids, scores): (Vec<i32>, Vec<i16>) = c
-        .cfcs
-        .into_iter()
-        .map(|z| (z.0 as i32, Classifier::score(z.1, c.eof)))
-        .unzip();
-
     sqlx::query!(
-        r#"INSERT INTO replay_cfc (replay_id, cfc, score)
-           (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[]))"#,
+        r#"INSERT INTO replay_cfc (replay_id, cfc, score, pull_time)
+           (SELECT $1, UNNEST.* FROM UNNEST($2::int[], $3::smallint[], $4::int[]))"#,
         id,
         &cfcids,
-        &scores
+        &scores,
+        &pull_times
     )
     .execute(&state.db)
     .await?;

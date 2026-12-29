@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE replay_cfc SET pull_time = 0 WHERE replay_id = $1 AND pull_time IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a29abf0d7e8ca5731d974827e96e20e0832e0dde0aa8a827be1d1613085f5d1"
+}
