@@ -26,6 +26,7 @@ impl ReplayCodec {
 #[derive(Debug)]
 pub enum ReplayFrame {
     Version {
+        version: i32,
         /// QPC ticks per second
         frequency: u64,
     },
@@ -121,6 +122,7 @@ impl ReplayCodec {
                     )));
                 }
                 Ok(ReplayFrame::Version {
+                    version: self.version,
                     frequency: if self.version >= 10 {
                         src.try_get_u64_le()?
                     } else {

@@ -186,7 +186,14 @@ impl Classifier {
                         recorder = Some(instance);
                     }
                 }
-                ReplayFrame::Version { frequency } => pulls.set_frequency(frequency),
+                ReplayFrame::Version { version, frequency } => {
+                    if version < 33 {
+                        return Err(ClassifierError::UnwantedReplay(format!(
+                            "Replay version {version} is too old and uses insecure anonymization"
+                        )));
+                    }
+                    pulls.set_frequency(frequency);
+                }
                 ReplayFrame::FrameStart { qpc } => pulls.advance(qpc),
                 ReplayFrame::ActorCombat { instance, in_combat } => pulls.set_combat(instance, in_combat),
                 ReplayFrame::ActorDestroy { instance } => pulls.set_combat(instance, false),
